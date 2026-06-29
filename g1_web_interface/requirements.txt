@@ -1,0 +1,28 @@
+# requirements.txt
+# G1 Web Control Interface – Python dependencies
+# Tested on Python 3.9+ (Jetson JetPack 5.1.1 / Ubuntu 20.04 aarch64)
+
+# ── Web Framework ──────────────────────────────────────────────────────────
+fastapi==0.111.1
+uvicorn[standard]==0.30.1
+
+# ── WebSocket support (used by uvicorn[standard] and FastAPI) ──────────────
+websockets==12.0
+
+# ── Jinja2 templating (for serving index.html via TemplateResponse) ────────
+jinja2==3.1.4
+python-multipart==0.0.9
+
+# ── Async HTTP (optional: for inter-service calls or health checks) ────────
+httpx==0.27.0
+
+# ── Unitree SDK2 Python ────────────────────────────────────────────────────
+# Install manually from the Unitree SDK2 Python release:
+#   git clone https://github.com/unitreerobotics/unitree_sdk2_python
+#   cd unitree_sdk2_python && pip install -e .
+#
+# NOT available on PyPI – do not add here.
+# unitree_sdk2py  # <-- installed separately
+
+# ── Optional: structured logging ──────────────────────────────────────────
+# python-json-logger==2.0.7
