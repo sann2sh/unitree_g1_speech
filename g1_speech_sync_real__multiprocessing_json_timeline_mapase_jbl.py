@@ -102,6 +102,7 @@ JOINT_INDEX = {
     "right_shoulder_pitch_joint": 22, "right_shoulder_roll_joint":  23,
     "right_shoulder_yaw_joint":   24, "right_elbow_joint":          25,
     "right_wrist_roll_joint":     26,
+    "waist_yaw_joint":            12,
 }
 WRIST_JOINTS = {"left_wrist_roll_joint", "right_wrist_roll_joint"}
 WEIGHT_IDX   = 29   # motor_cmd[29].q = SDK engagement weight (0.0–1.0)
@@ -138,7 +139,7 @@ TEACH_Q_MAP = [
     "right_shoulder_yaw_joint",     # [7] RShouYaw
     "right_elbow_joint",            # [8] RElbow
     "right_wrist_roll_joint",       # [9] RWristRoll
-    # [10] WaistYaw — not in JOINT_INDEX, skipped
+    "waist_yaw_joint",              # [10] WaistYaw
 ]
 
 
