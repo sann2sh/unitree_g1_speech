@@ -1,0 +1,41 @@
+[Unit]
+Description=G1 Web Control Interface (FastAPI + HTTPS)
+Documentation=file:///home/unitree/g1_web_interface/README.md
+After=network-online.target avahi-daemon.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=unitree
+WorkingDirectory=/home/unitree/g1_web_interface
+
+# ── Environment ───────────────────────────────────────────────────────────────
+Environment="ROBOT_INTERFACE=eth0"
+Environment="PYTHONUNBUFFERED=1"
+Environment="SERVER_PORT=8443"
+Environment="SSL_CERTFILE=/home/unitree/g1_web_interface/certs/server.crt"
+Environment="SSL_KEYFILE=/home/unitree/g1_web_interface/certs/server.key"
+Environment="CYCLONEDDS_URI=/home/unitree/cyclonedds_ws/cyclonedds.xml"
+Environment="PATH=/home/unitree/miniforge3/envs/g1_voice_env/bin:/home/unitree/miniforge3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# ── Launch ────────────────────────────────────────────────────────────────────
+ExecStart=/home/unitree/miniforge3/envs/g1_voice_env/bin/python3 \
+          -m uvicorn main:app \
+          --host 0.0.0.0 \
+          --port 8443 \
+          --ssl-certfile /home/unitree/g1_web_interface/certs/server.crt \
+          --ssl-keyfile  /home/unitree/g1_web_interface/certs/server.key \
+          --log-level info
+
+# ── Restart policy ────────────────────────────────────────────────────────────
+Restart=on-failure
+RestartSec=5s
+StartLimitBurst=5
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=g1-web
+
+[Install]
+WantedBy=multi-user.target

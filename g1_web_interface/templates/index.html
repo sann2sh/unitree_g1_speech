@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>G1 Control Interface – Unitree</title>
+  <meta name="description" content="Real-time web dashboard for Unitree G1 robot control over Wi-Fi. Supports ARMED/LOCKED safety states, E-Stop, gait commands, and telemetry monitoring." />
+  <meta name="theme-color" content="#0d0f14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="G1 Control" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+
+<!-- Server-rendered initial state passed to JS via data attribute -->
+<body data-init-state="{{ initial_state }}">
+
+<div class="app-wrapper">
+
+  <!-- ================================================================
+       HEADER
+       ================================================================ -->
+  <header class="header">
+    <div class="header-brand">
+      <div class="brand-logo">🤖</div>
+      <div>
+        <div class="brand-title">G1 Control Interface</div>
+        <div class="brand-subtitle">Unitree SDK2 · High-Level Control</div>
+      </div>
+    </div>
+
+    <div class="header-status-bar">
+      <div class="conn-badge disconnected" id="conn-badge">
+        <span class="dot" id="conn-dot"></span>
+        <span id="conn-text">Disconnected</span>
+      </div>
+      <div class="sdk-chip" id="sdk-chip">
+        {{ sdk_mode | upper }}
+      </div>
+      <!-- Logout -->
+      <form method="POST" action="/auth/logout" style="margin:0;">
+        <button type="submit" class="btn btn-ghost"
+          style="padding:5px 12px; font-size:11px; opacity:0.7;"
+          aria-label="Logout"
+          data-tooltip="Sign out of the control interface"
+        >🚪 Logout</button>
+      </form>
+    </div>
+  </header>
+
+  <!-- ================================================================
+       STATE BANNER (LOCKED / ARMED / ESTOP)
+       ================================================================ -->
+  <div class="state-banner locked" id="state-banner">
+    <div class="state-label">
+      <span class="state-icon" id="state-icon">🔒</span>
+      <div>
+        <div class="state-text-primary" id="state-text-primary">INTERFACE LOCKED</div>
+        <div class="state-text-secondary" id="state-text-secondary">
+          Press ARM to enable robot commands. All actions are currently disabled.
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+      <!-- ARM / LOCK TOGGLE – PROMINENT CONTROL -->
+      <button
+        id="arm-lock-btn"
+        class="btn btn-arm"
+        aria-label="Toggle interface armed state"
+        data-tooltip="Toggle between ARMED and LOCKED modes"
+      >
+        ✅ Arm Interface
+      </button>
+
+      <!-- E-Stop Reset (hidden until E-Stop is active) -->
+      <button
+        id="estop-reset-btn"
+        class="btn btn-ghost"
+        style="display:none;"
+        aria-label="Reset E-Stop"
+        data-tooltip="Clear E-Stop and return to LOCKED state"
+      >
+        🔄 Reset E-Stop
+      </button>
+    </div>
+  </div>
+
+  <!-- ================================================================
+       MAIN DASHBOARD
+       ================================================================ -->
+  <main class="dashboard">
+
+    <!-- ===== LEFT COLUMN ===== -->
+    <div style="display:flex; flex-direction:column; gap:16px;">
+
+      <!-- E-STOP BUTTON (always visible, highest priority) -->
+      <button
+        id="estop-btn"
+        aria-label="Emergency Stop"
+        data-tooltip="Press ESC key or click to immediately halt all motion"
+      >
+        ⛔ EMERGENCY STOP
+      </button>
+
+      <!-- RC Override Banner -->
+      <div class="rc-override-banner" id="rc-override-banner">
+        <span class="rc-pulse"></span>
+        🕹 RC OVERRIDE ACTIVE — Physical remote has priority. UI commands paused.
+      </div>
+
+
+      <!-- Custom Action Sequences (from perform_action.py) -->
+      <div class="card" id="custom-actions-card">
+        <div class="card-header">
+          <div class="card-icon">🎭</div>
+          <span class="card-title">Custom Actions</span>
+          <!-- Running indicator (hidden by default) -->
+          <div id="perform-running-badge" style="display:none; margin-left:8px;">
+            <span style="display:flex; align-items:center; gap:6px; font-size:11px; color:var(--armed-primary); font-weight:600; text-transform:uppercase; letter-spacing:0.06em;">
+              <span style="width:8px; height:8px; border-radius:50%; background:var(--armed-primary); animation:pulse-dot 0.8s ease-in-out infinite;"></span>
+              Running
+            </span>
+          </div>
+          <!-- Stop perform button -->
+          <button
+            id="btn-stop-perform"
+            class="btn btn-danger"
+            style="display:none; margin-left:auto; padding:5px 12px; font-size:11px;"
+            aria-label="Stop current action"
+            data-tooltip="Kill the running custom action"
+          >⏹ Stop Action</button>
+          <!-- Reload button -->
+          <button
+            id="btn-reload-actions"
+            class="btn btn-ghost"
+            style="margin-left:auto; padding:4px 10px; font-size:11px;"
+            aria-label="Reload action list"
+            data-tooltip="Re-scan perform_action.py for new actions (no restart needed)"
+          >↺ Reload</button>
+        </div>
+
+        <!-- Action progress bar -->
+        <div id="perform-progress" style="display:none; margin-bottom:12px;">
+          <div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;" id="perform-action-label">Running: —</div>
+          <div style="height:3px; background:var(--border); border-radius:2px; overflow:hidden;">
+            <div id="perform-progress-bar" style="height:100%; background:linear-gradient(90deg,var(--armed-primary),var(--accent)); width:0%; transition:width 0.3s; animation:progress-shimmer 2s ease-in-out infinite;"></div>
+          </div>
+        </div>
+
+        <!-- Static Actions -->
+        <div class="action-grid" style="margin-bottom: 12px;">
+          <button id="btn-speech-sync" class="btn action-btn" aria-label="Run Mapase class" data-tooltip="Run g1_speech_sync_real__multiprocessing_json_timeline.py with R13.wav">
+            <span class="action-icon">🎤</span>Mapase class
+          </button>
+          <button id="btn-speech-sync-silence" class="btn action-btn" aria-label="Run Start class" data-tooltip="Run g1_speech_sync_real__multiprocessing_silence_detection.py with R1.wav">
+            <span class="action-icon">🤫</span>Start class
+          </button>
+        </div>
+
+        <!-- Dynamically populated action buttons -->
+        <div class="action-grid" id="custom-action-buttons">
+          <div style="grid-column:1/-1; text-align:center; color:var(--text-muted); font-size:12px; padding:16px 0;" id="no-actions-msg">
+            No custom actions found.<br/>
+            <span style="font-size:11px;">Add entries to <code>perform_action.py → ACTION_SEQUENCES</code> then click Reload.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Terminal Log -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-icon">💻</div>
+          <span class="card-title">System Log</span>
+          <button
+            class="btn btn-ghost"
+            style="margin-left:auto; padding:4px 10px; font-size:11px;"
+            onclick="document.getElementById('terminal').innerHTML=''"
+            aria-label="Clear log"
+          >Clear</button>
+        </div>
+        <div class="terminal" id="terminal" role="log" aria-live="polite" aria-label="System log terminal"></div>
+      </div>
+
+    </div><!-- /LEFT COLUMN -->
+
+    <!-- ===== RIGHT COLUMN ===== -->
+    <div style="display:flex; flex-direction:column; gap:16px;">
+
+      <!-- Status / Telemetry Panel -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-icon">📡</div>
+          <span class="card-title">Telemetry</span>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="telem-row">
+            <span class="telem-key">SDK Mode</span>
+            <span class="telem-val warn" id="telem-mode">—</span>
+          </div>
+          <div class="telem-row">
+            <span class="telem-key">Interface</span>
+            <span class="telem-val warn" id="telem-interface">LOCKED</span>
+          </div>
+          <div class="telem-row">
+            <span class="telem-key">RC Override</span>
+            <span class="telem-val ok" id="telem-rc">INACTIVE</span>
+          </div>
+          <div class="telem-row">
+            <span class="telem-key">RC Axes</span>
+            <span class="telem-val" id="telem-rc-vals" style="font-size:10px;">—</span>
+          </div>
+          <div class="telem-row">
+            <span class="telem-key">E-Stop</span>
+            <span class="telem-val ok" id="telem-estop">CLEAR</span>
+          </div>
+          <div class="telem-row">
+            <span class="telem-key">WS Clients</span>
+            <span class="telem-val" id="telem-clients">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- JBL Volume Control -->
+      <div class="card" id="volume-card">
+        <div class="card-header">
+          <div class="card-icon">🔊</div>
+          <span class="card-title">JBL Speaker Volume</span>
+          <span id="volume-display" style="margin-left:auto; font-size:13px; font-weight:700; color:var(--accent); min-width:38px; text-align:right;">—%</span>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:10px; margin-top:8px;">
+          <!-- Volume down -->
+          <button
+            id="btn-vol-down"
+            class="btn btn-ghost"
+            style="padding:6px 13px; font-size:16px; line-height:1; flex-shrink:0;"
+            aria-label="Volume down 10%"
+            data-tooltip="Decrease volume by 10%"
+          >−</button>
+
+          <!-- Slider -->
+          <input
+            type="range"
+            id="volume-slider"
+            min="0" max="100" step="5"
+            value="80"
+            aria-label="JBL speaker volume"
+            style="flex:1; accent-color:var(--accent); height:6px; cursor:pointer;"
+          />
+
+          <!-- Volume up -->
+          <button
+            id="btn-vol-up"
+            class="btn btn-ghost"
+            style="padding:6px 13px; font-size:16px; line-height:1; flex-shrink:0;"
+            aria-label="Volume up 10%"
+            data-tooltip="Increase volume by 10%"
+          >+</button>
+        </div>
+
+        <!-- Preset quick-buttons -->
+        <div style="display:flex; gap:6px; margin-top:10px; flex-wrap:wrap;">
+          <button class="btn btn-ghost vol-preset" data-vol="20" style="flex:1; padding:4px 6px; font-size:11px;" aria-label="Set volume 20%">20%</button>
+          <button class="btn btn-ghost vol-preset" data-vol="40" style="flex:1; padding:4px 6px; font-size:11px;" aria-label="Set volume 40%">40%</button>
+          <button class="btn btn-ghost vol-preset" data-vol="60" style="flex:1; padding:4px 6px; font-size:11px;" aria-label="Set volume 60%">60%</button>
+          <button class="btn btn-ghost vol-preset" data-vol="80" style="flex:1; padding:4px 6px; font-size:11px;" aria-label="Set volume 80%">80%</button>
+          <button class="btn btn-ghost vol-preset" data-vol="100" style="flex:1; padding:4px 6px; font-size:11px;" aria-label="Set volume 100%">100%</button>
+        </div>
+
+        <div id="volume-status" style="font-size:10px; color:var(--text-muted); margin-top:6px; min-height:14px;"></div>
+      </div>
+
+      <!-- Priority Hierarchy Reference -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-icon">⚡</div>
+          <span class="card-title">Priority Hierarchy</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
+            <span style="background:var(--estop-primary); color:white; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">1</span>
+            <span style="color:var(--estop-primary); font-weight:600;">Software E-Stop</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
+            <span style="background:var(--locked-primary); color:black; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">2</span>
+            <span style="color:var(--locked-primary);">Heartbeat Timeout</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
+            <span style="background:var(--rc-primary); color:white; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">3</span>
+            <span style="color:var(--rc-primary);">RC Remote Override</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
+            <span style="background:var(--text-muted); color:white; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">4</span>
+            <span style="color:var(--text-secondary);">Interface LOCKED</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
+            <span style="background:var(--armed-primary); color:black; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">5</span>
+            <span style="color:var(--armed-primary);">Interface ARMED</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Keyboard Shortcuts Reference -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-icon">⌨️</div>
+          <span class="card-title">Keyboard Shortcuts</span>
+        </div>
+        <div style="display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:12px;">
+          <code style="background:var(--bg-surface); padding:2px 6px; border-radius:4px; font-family:'JetBrains Mono',monospace; color:var(--accent);">ESC</code>
+          <span style="color:var(--text-secondary);">Emergency Stop</span>
+
+          <code style="background:var(--bg-surface); padding:2px 6px; border-radius:4px; font-family:'JetBrains Mono',monospace; color:var(--accent);">W/↑</code>
+          <span style="color:var(--text-secondary);">Forward</span>
+
+          <code style="background:var(--bg-surface); padding:2px 6px; border-radius:4px; font-family:'JetBrains Mono',monospace; color:var(--accent);">S/↓</code>
+          <span style="color:var(--text-secondary);">Backward</span>
+
+          <code style="background:var(--bg-surface); padding:2px 6px; border-radius:4px; font-family:'JetBrains Mono',monospace; color:var(--accent);">A/←</code>
+          <span style="color:var(--text-secondary);">Strafe Left</span>
+
+          <code style="background:var(--bg-surface); padding:2px 6px; border-radius:4px; font-family:'JetBrains Mono',monospace; color:var(--accent);">D/→</code>
+          <span style="color:var(--text-secondary);">Strafe Right</span>
+
+          <code style="background:var(--bg-surface); padding:2px 6px; border-radius:4px; font-family:'JetBrains Mono',monospace; color:var(--accent);">Q / E</code>
+          <span style="color:var(--text-secondary);">Rotate CCW / CW</span>
+        </div>
+      </div>
+
+      <!-- Safety Notes -->
+      <div class="card" style="border-color:rgba(239,68,68,0.2);">
+        <div class="card-header">
+          <div class="card-icon">⚠️</div>
+          <span class="card-title" style="color:var(--estop-primary);">Safety Notice</span>
+        </div>
+        <ul style="font-size:12px; color:var(--text-secondary); line-height:1.8; padding-left:16px;">
+          <li>Default state is always <strong style="color:var(--locked-primary);">LOCKED</strong> on connect.</li>
+          <li>E-Stop and heartbeat loss force <strong>High-Level Safe Stand</strong> — never Damp mode.</li>
+          <li>Physical RC remote <strong>always overrides</strong> UI commands.</li>
+          <li>All velocity values are hardware-clamped before SDK dispatch.</li>
+          <li>Keep clear of robot when <strong style="color:var(--armed-primary);">ARMED</strong>.</li>
+        </ul>
+      </div>
+
+    </div><!-- /RIGHT COLUMN -->
+
+  </main>
+
+  <!-- ================================================================
+       FOOTER
+       ================================================================ -->
+  <footer class="footer">
+    <span>G1 Web Control Interface · Unitree SDK2</span>
+    <span class="footer-latency" id="latency-display">Latency: —</span>
+  </footer>
+
+</div><!-- /app-wrapper -->
+
+<!-- ================================================================
+     E-STOP RESET CONFIRMATION MODAL
+     ================================================================ -->
+<div class="modal-overlay" id="estop-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal-box">
+    <div class="modal-title" id="modal-title">⚠️ Confirm E-Stop Reset</div>
+    <div class="modal-body">
+      Resetting E-Stop will return the system to <strong>LOCKED</strong> state.<br/>
+      Ensure the robot's operating area is clear before re-arming.
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-danger" id="modal-confirm-reset" aria-label="Confirm E-Stop reset">Confirm Reset</button>
+      <button class="btn btn-ghost" id="modal-cancel" aria-label="Cancel E-Stop reset">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================================
+     SCRIPTS
+     ================================================================ -->
+<script>
+  // Speed preset helper (called from inline onclick)
+  window._speedVx  = 0.4;
+  window._speedVy  = 0.2;
+  window._speedVyaw = 0.5;
+
+  window._setSpeed = function(vx, vy, vyaw) {
+    window._speedVx   = vx;
+    window._speedVy   = vy;
+    window._speedVyaw = vyaw;
+    const el = document.getElementById('vel-display');
+    if (el) el.textContent = `vx: ${vx}  vy: ${vy}  ω: ${vyaw}`;
+  };
+
+  // Override startMove to use speed presets
+  // (app.js will set window._startMove after load)
+</script>
+<script src="/static/app.js"></script>
+
+<script>
+  // Patch startMove to respect speed presets
+  const _origStart = window.startMove;
+
+  // Telemetry: keep interface state text in sync
+  const _origUpdate = window.updateTelemetry;
+
+  // Update interface telem cell on state change
+  document.addEventListener('DOMContentLoaded', () => {
+    const telemIface = document.getElementById('telem-interface');
+    const telemEstop = document.getElementById('telem-estop');
+
+    setInterval(() => {
+      if (telemIface) {
+        telemIface.textContent  = window.interfaceState || '—';
+        telemIface.className    = `telem-val ${window.interfaceState === 'ARMED' ? 'ok' : 'warn'}`;
+      }
+      if (telemEstop) {
+        const ea = window.estopActive || false;
+        telemEstop.textContent = ea ? 'ACTIVE' : 'CLEAR';
+        telemEstop.className   = `telem-val ${ea ? 'err' : 'ok'}`;
+      }
+    }, 300);
+  });
+</script>
+
+</body>
+</html>

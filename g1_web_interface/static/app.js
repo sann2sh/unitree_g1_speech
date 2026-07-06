@@ -297,7 +297,7 @@ async function triggerSpeechSync() {
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ wav_file: "R13.wav" })
+      body: JSON.stringify({ wav_file: "new.wav" })
     });
     
     const data = await response.json();

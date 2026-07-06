@@ -612,34 +612,48 @@ class RobotManager:
             await self._safe_stand()
             return {"ok": False, "error": str(exc)}
 
-    async def cmd_speech_sync(self, wav_file: str = "R13.wav") -> dict:
+    async def cmd_speech_sync(self, wav_file: str = "new.wav") -> dict:
         """
         Execute the speech sync python script as an async subprocess.
-        Runs: python3 g1_speech_sync_real__multiprocessing_json_timeline.py <wav_file> --iface <interface>
+        Runs: python3 g1_speech_sync_real__multiprocessing_json_timeline_mapase_jbl.py new.wav --iface <interface>
+
+        The script and wav file live in:
+          /home/unitree/unitree_sdk2_python/example/g1/low_level/
+        wav_file is always resolved to an absolute path inside that directory
+        so it is found regardless of cwd or what the caller passed.
         """
         # Cancel any running action first
         if self.is_perform_running():
             log.warning("Cancelling existing perform_action run before starting speech_sync.")
             await self.cmd_stop_perform()
 
-        log.info("CMD: speech_sync '%s' via subprocess.", wav_file)
+        # ── Absolute paths so the subprocess always finds both files ────────
+        SCRIPT_DIR = "/home/unitree/unitree_sdk2_python/example/g1/low_level"
+        script_path = os.path.join(
+            SCRIPT_DIR,
+            "g1_speech_sync_real__multiprocessing_json_timeline_mapase_jbl.py",
+        )
+        # Always use new.wav regardless of what the caller passed
+        wav_abs = os.path.join(SCRIPT_DIR, "new.wav")
 
-        script_path = os.path.abspath(os.path.join(
-            os.path.dirname(__file__),
-            "../unitree_sdk2_python/example/g1/low_level/g1_speech_sync_real__multiprocessing_json_timeline.py"
-        ))
-        cwd = os.path.dirname(script_path)
+        log.info("CMD: speech_sync '%s' via subprocess.", wav_abs)
+
+        python_bin = PERFORM_ACTION_PYTHON if os.path.isfile(PERFORM_ACTION_PYTHON) else sys.executable
 
         cmd = [
-            sys.executable,
+            python_bin,
             script_path,
-            wav_file,
+            wav_abs,
             "--iface",
             self.network_interface,
         ]
 
         proc_env = {**os.environ}
-        proc_env["CYCLONEDDS_URI"] = os.path.abspath(os.path.join(os.path.dirname(__file__), "../cyclonedds_ws/cyclonedds.xml"))
+        # CYCLONEDDS_URI: look for cyclonedds.xml next to the web interface, then fall back
+        cyclone_xml = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "../cyclonedds_ws/cyclonedds.xml")
+        )
+        proc_env["CYCLONEDDS_URI"] = cyclone_xml
         if "CYCLONEDDS_HOME" in proc_env:
             del proc_env["CYCLONEDDS_HOME"]
 
@@ -649,14 +663,14 @@ class RobotManager:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 env=proc_env,
-                cwd=cwd,
+                cwd=SCRIPT_DIR,   # cwd = script dir so relative imports in script work
             )
             log.info("speech_sync subprocess started (PID %s).", self._perform_proc.pid)
             return {
                 "ok": True,
                 "started": "speech_sync",
                 "pid": self._perform_proc.pid,
-                "description": f"Speech sync with {wav_file}",
+                "description": f"Speech sync with new.wav",
             }
         except Exception as exc:
             log.error("Failed to start speech_sync subprocess: %s", exc)

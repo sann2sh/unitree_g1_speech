@@ -689,15 +689,15 @@ async def api_speech_sync_silence(request: Request):
 async def api_speech_sync(request: Request):
     """
     Launch the speech sync script.
-    Body: { "wav_file": "R13.wav" }
+    Body: { "wav_file": "new.wav" }
     """
     global _drain_task
 
     try:
         body = await request.json()
-        wav_file = str(body.get("wav_file", "R13.wav"))
+        wav_file = str(body.get("wav_file", "new.wav"))
     except Exception:
-        wav_file = "R13.wav"
+        wav_file = "new.wav"
 
     result = await robot.cmd_speech_sync(wav_file)
 
