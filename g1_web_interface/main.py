@@ -769,13 +769,35 @@ def _get_jbl_sink() -> str:
 def _read_volume() -> int:
     """Return the current JBL volume as an integer 0-100."""
     sink = _get_jbl_sink()
+    
+    # Try the newer 'get-sink-volume' first, which works directly with @DEFAULT_SINK@
+    try:
+        result = subprocess.run(
+            ["pactl", "get-sink-volume", sink],
+            capture_output=True, text=True, timeout=3
+        )
+        if result.returncode == 0:
+            match = re.search(r'(\d+)%', result.stdout)
+            if match:
+                return int(match.group(1))
+    except Exception:
+        pass
+
+    # Fallback to the older 'list sinks' approach if needed
     try:
         result = subprocess.run(
             ["pactl", "list", "sinks"],
             capture_output=True, text=True, timeout=3
         )
-        # Find the block for our sink and extract the volume percentage
         lines = result.stdout.splitlines()
+        
+        # If sink is @DEFAULT_SINK@, we need to find the default sink name first
+        if sink == "@DEFAULT_SINK@":
+            info_result = subprocess.run(["pactl", "info"], capture_output=True, text=True, timeout=3)
+            match = re.search(r'Default Sink:\s+(.*)', info_result.stdout)
+            if match:
+                sink = match.group(1).strip()
+                
         in_target = False
         for line in lines:
             if f"Name: {sink}" in line:
