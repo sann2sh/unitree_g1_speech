@@ -58,6 +58,8 @@ import time
 import random
 import threading
 import argparse
+import audioop
+import wave
 import multiprocessing as mp
 import numpy as np
 
@@ -72,12 +74,16 @@ try:
     from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
     from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
     from unitree_sdk2py.utils.crc import CRC
-    from unitree_sdk2py.g1.audio.g1_audio_client import AudioClient
     from unitree_sdk2py.b2.robot_state.robot_state_client import RobotStateClient
     _SDK_OK = True
 except ImportError as e:
     print(f"[ERROR] unitree_sdk2py not found: {e}")
     _SDK_OK = False
+
+# ── JBL speaker config ────────────────────────────────────────────────────────
+JBL_SPEAKER_NAME  = "JBL Flip 7"   # substring matched against PyAudio device names
+JBL_TARGET_RATE   = 48000          # JBL USB-C ALSA driver requires exactly 48 kHz
+JBL_CHUNK_FRAMES  = 1024           # frames per PyAudio write call
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -482,90 +488,144 @@ class LowStateMonitor:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  CHILD PROCESS — audio streaming worker
+#  CHILD PROCESS — JBL speaker audio worker
 #
 #  Runs as an independent OS process. Has its own GIL and gets scheduled on
-#  its own CPU core by the Jetson scheduler. Audio DDS RPC calls (PlayStream)
-#  can never be blocked by numpy or gesture logic in the main process.
+#  its own CPU core by the Jetson scheduler.
+#
+#  Audio pipeline:
+#    WAV file (any sample rate) → audioop.ratecv → 48,000 Hz PCM
+#    → PyAudio output stream → JBL Flip 7 (USB-C)
 #
 #  Sync protocol:
-#    1. Child inits AudioClient immediately on launch (takes ~1-2s on Jetson).
-#       This happens in parallel while main is doing DDS init + safety checks —
-#       no time wasted.
+#    1. Child opens PyAudio and locates the JBL device on launch.
 #    2. Child blocks on sync_event.wait() with a 120s timeout.
 #    3. Main calls sync_event.set() after weight ramp + 1s settle.
-#    4. Child sets audio_started_event immediately before the first PlayStream.
+#    4. Child sets audio_started_event immediately before the first write().
 #    5. Main unblocks, records playback_start_time = time.time().
 #    6. Both processes now share the same t=0 reference for gesture timing.
 #
-#  dry_run=True: skips PlayStream calls, just prints chunk info. Used for
-#  testing the full gesture+audio flow without sending anything to the robot.
+#  dry_run=True: skips all PyAudio calls, simulates timing only.
 # ─────────────────────────────────────────────────────────────────────────────
+def _find_jbl_device(p_audio, name_substring: str):
+    """Return the PyAudio output device index for the JBL speaker, or None."""
+    for i in range(p_audio.get_device_count()):
+        info = p_audio.get_device_info_by_index(i)
+        if (name_substring.lower() in info.get("name", "").lower()
+                and info.get("maxOutputChannels", 0) > 0):
+            return i
+    return None
+
+
 def audio_playback_worker(
-    iface: str,
-    chunks: list,                # list[bytes] — pre-sliced by prepare_chunks()
+    wav_path: str,               # path to the WAV file to play
     duration: float,             # total audio duration in seconds
-    stream_name: str,
     sync_event,                  # mp.Event — main → child: "start now"
-    audio_started_event,         # mp.Event — child → main: "first chunk going out"
+    audio_started_event,         # mp.Event — child → main: "first write going out"
+    stop_event,                  # mp.Event — main → child: "abort immediately"
     dry_run: bool,
 ):
     """Runs in child process only. Must not use any main-process state."""
-    ChannelFactoryInitialize(0, iface)
+    import pyaudio  # imported here so the child's import space is clean
 
-    if not dry_run:
-        audio_client = AudioClient()
-        audio_client.SetTimeout(10.0)
-        audio_client.Init()
-        audio_client.SetVolume(100)
-        audio_client.PlayStop(stream_name)  # clear any stuck stream from prior run
-        time.sleep(0.2)
-    else:
-        audio_client = None
-
-    stream_id = str(int(time.time() * 1000))
-    n = len(chunks)
-    print(f"[AUDIO-PROC] {n} pre-chunked payloads ready. Waiting for sync signal…")
-
-    # Block until main process finishes weight ramp — with timeout to avoid
-    # zombie process if main crashes before calling sync_event.set()
-    if not sync_event.wait(timeout=120.0):
-        print("[AUDIO-PROC] Sync timeout (120s) — main process may have crashed. Exiting.")
+    if dry_run:
+        print("[AUDIO-PROC] Dry-run mode — PyAudio not opened, simulating timing.")
+        if not sync_event.wait(timeout=120.0):
+            print("[AUDIO-PROC] Sync timeout — exiting.")
+            return
+        audio_started_event.set()
+        end_time = time.time() + duration
+        while time.time() < end_time:
+            if stop_event.is_set():
+                print("[AUDIO-PROC] Stop requested during dry-run. Exiting.")
+                return
+            time.sleep(0.05)
+        print("[AUDIO-PROC] Dry-run complete. Process exiting.")
         return
 
-    # Record t=0 immediately before the first PlayStream call.
-    # Signal main process: we are about to send the very first chunk.
-    # Main records playback_start_time = time.time() on receiving this signal.
-    # IPC latency for mp.Event on Jetson is typically < 1ms.
-    stream_start = time.time()
-    audio_started_event.set()
+    # ── Open WAV file ────────────────────────────────────────────────────────
+    try:
+        wf = wave.open(wav_path, "rb")
+    except Exception as e:
+        print(f"[AUDIO-PROC] Cannot open WAV: {e}")
+        return
 
-    for idx, chunk in enumerate(chunks):
-        if dry_run:
-            print(f"[AUDIO-DRY] Chunk {idx}/{n - 1}  ({len(chunk)} bytes) — not sending")
-        else:
-            ret_code, _ = audio_client.PlayStream(stream_name, stream_id, chunk)
-            if ret_code != 0:
-                print(f"[AUDIO-PROC] Chunk {idx}/{n - 1} failed (code={ret_code}) — aborting")
-                break
-            print(f"[AUDIO-PROC] Chunk {idx}/{n - 1} sent ({len(chunk)} bytes)")
+    src_rate   = wf.getframerate()
+    n_channels = wf.getnchannels()
+    samp_width = wf.getsampwidth()   # bytes per sample (1=8bit, 2=16bit)
 
-        if idx < n - 1:
-            time.sleep(1.0)     # 1s between chunks — matches working wav.py example
+    # ── Init PyAudio and locate JBL ──────────────────────────────────────────
+    p_audio = pyaudio.PyAudio()
+    jbl_idx = _find_jbl_device(p_audio, JBL_SPEAKER_NAME)
+    if jbl_idx is None:
+        print(f"[AUDIO-PROC] WARNING: '{JBL_SPEAKER_NAME}' not found — playing to default output.")
+    else:
+        print(f"[AUDIO-PROC] JBL device index: {jbl_idx}")
 
-    # Chunks are sent faster than real-time (3s audio per 1s wall-clock with 96000-byte
-    # chunks). Wait here until the hardware has finished playing all buffered audio before
-    # calling PlayStop() — otherwise we cut off the tail of the audio.
-    # Formula: deadline = stream_start + duration + DRAIN_GRACE_SEC
-    deadline = stream_start + duration + DRAIN_GRACE_SEC
-    remaining = deadline - time.time()
-    if remaining > 0:
-        print(f"[AUDIO-PROC] All chunks sent. Waiting {remaining:.1f}s for hardware playback to finish…")
-        time.sleep(remaining)
+    try:
+        stream = p_audio.open(
+            format=p_audio.get_format_from_width(samp_width),
+            channels=n_channels,
+            rate=JBL_TARGET_RATE,          # JBL requires exactly 48,000 Hz
+            output=True,
+            output_device_index=jbl_idx,   # None → system default (safe fallback)
+            frames_per_buffer=JBL_CHUNK_FRAMES,
+        )
+    except Exception as e:
+        print(f"[AUDIO-PROC] Failed to open PyAudio stream: {e}")
+        wf.close()
+        p_audio.terminate()
+        return
 
-    if not dry_run:
-        audio_client.PlayStop(stream_name)
-    print("[AUDIO-PROC] Stream complete. Process exiting.")
+    print(f"[AUDIO-PROC] PyAudio stream open → JBL (idx={jbl_idx})  "
+          f"{src_rate} Hz → {JBL_TARGET_RATE} Hz. Waiting for sync signal…")
+
+    # ── Block until main signals "start" ─────────────────────────────────────
+    if not sync_event.wait(timeout=120.0):
+        print("[AUDIO-PROC] Sync timeout (120s) — main process may have crashed. Exiting.")
+        stream.stop_stream(); stream.close(); wf.close(); p_audio.terminate()
+        return
+
+    if stop_event.is_set():
+        print("[AUDIO-PROC] Stop requested before streaming. Exiting.")
+        stream.stop_stream(); stream.close(); wf.close(); p_audio.terminate()
+        return
+
+    # ── Signal t=0 to main process, then start streaming ────────────────────
+    audio_started_event.set()   # main records playback_start_time = time.time() here
+
+    resample_state = None
+    print("[AUDIO-PROC] Streaming to JBL Flip 7…")
+
+    while True:
+        if stop_event.is_set():
+            print("[AUDIO-PROC] Stop requested mid-stream. Stopping.")
+            break
+
+        raw = wf.readframes(JBL_CHUNK_FRAMES)
+        if not raw:
+            break   # end of file
+
+        # Resample from source rate to 48,000 Hz if needed
+        if src_rate != JBL_TARGET_RATE:
+            raw, resample_state = audioop.ratecv(
+                raw, samp_width, n_channels,
+                src_rate, JBL_TARGET_RATE,
+                resample_state
+            )
+
+        try:
+            stream.write(raw)
+        except Exception as e:
+            print(f"[AUDIO-PROC] Write error: {e} — aborting stream.")
+            break
+
+    # ── Cleanup ──────────────────────────────────────────────────────────────
+    stream.stop_stream()
+    stream.close()
+    wf.close()
+    p_audio.terminate()
+    print("[AUDIO-PROC] JBL stream complete. Process exiting.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -576,6 +636,7 @@ def run(wav_path: str, dry_run: bool, test_only: bool, iface: str):
         sys.exit("[ERROR] Cannot run without unitree_sdk2py.")
 
     audio_process = None
+    stop_event = None           # mp.Event to signal audio child to stop immediately
 
     # ── Phase 0: all startup work BEFORE any motor control ──────────────────
     # WAV loading, conversion, chunking, and timeline analysis all happen here.
@@ -584,27 +645,25 @@ def run(wav_path: str, dry_run: bool, test_only: bool, iface: str):
     if not test_only:
         print(f"\n[STARTUP] Loading: {wav_path}")
         pcm_bytes, duration, float_data = read_and_convert_wav(wav_path)
-
-        print("[STARTUP] Pre-slicing audio into chunks…")
-        chunks = prepare_chunks(pcm_bytes)
-        del pcm_bytes   # free raw PCM — chunks list is all we need now
+        del pcm_bytes   # free raw PCM — child process re-opens the WAV from disk
 
         print("[STARTUP] Analysing speech bursts for gesture timeline…")
         timeline = detect_gesture_timeline(float_data, WAV_RATE)
 
         # Launch child process NOW — before ChannelFactoryInitialize in main.
-        # The child will init AudioClient and block on sync_event.wait().
+        # The child opens PyAudio + locates JBL and blocks on sync_event.wait().
         # No DDS conflict risk because main hasn't called ChannelFactoryInitialize yet.
         sync_event          = mp.Event()
         audio_started_event = mp.Event()
+        stop_event          = mp.Event()   # used to signal audio child to abort cleanly
         audio_process = mp.Process(
             target=audio_playback_worker,
-            args=(iface, chunks, duration, "gesture_app", sync_event, audio_started_event, dry_run),
+            args=(wav_path, duration, sync_event, audio_started_event, stop_event, dry_run),
             daemon=True,
         )
         audio_process.start()
         print(f"[STARTUP] Audio child process PID {audio_process.pid} launched. "
-              f"Initializing AudioClient in parallel…")
+              f"Initializing PyAudio → JBL Flip 7 in parallel…")
 
     # ── 1. Init main-process DDS ─────────────────────────────────────────────
     print(f"\n[INIT] DDS on interface '{iface}' …")
@@ -726,6 +785,17 @@ def run(wav_path: str, dry_run: bool, test_only: bool, iface: str):
         print("\n[ABORT] Ctrl-C — ramping weight down before exit …")
 
     finally:
+        # ── Step 1: Stop audio immediately ───────────────────────────────────
+        if stop_event is not None:
+            stop_event.set()
+        if audio_process and audio_process.is_alive():
+            audio_process.join(timeout=2.0)
+            if audio_process.is_alive():
+                print("[AUDIO] Child did not stop in 2s — force killing.")
+                audio_process.kill()
+                audio_process.join(timeout=1.0)
+        print("[AUDIO] Audio stopped.")
+
         # Always ramp down — even on Ctrl-C or exception
         with arm._lock:
             current_w = arm._weight
@@ -734,10 +804,6 @@ def run(wav_path: str, dry_run: bool, test_only: bool, iface: str):
 
         stop_ctrl.set()
         ctrl_thread.join(timeout=3.0)
-
-        if audio_process and audio_process.is_alive():
-            audio_process.terminate()
-            audio_process.join(timeout=3.0)
 
         print("[DONE] Control stopped. Safe to power down or disconnect.")
 
