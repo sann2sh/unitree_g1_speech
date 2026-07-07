@@ -752,7 +752,7 @@ JBL_SINK = "alsa_output.usb-Harman_JBL_Flip_7_RS0290-HP0400562-01.analog-stereo"
 
 
 def _get_jbl_sink() -> str:
-    """Return the JBL sink name if it exists, else the default sink."""
+    """Return the JBL sink index if it exists, else the default sink index."""
     try:
         result = subprocess.run(
             ["pactl", "list", "sinks", "short"],
@@ -760,17 +760,17 @@ def _get_jbl_sink() -> str:
         )
         for line in result.stdout.splitlines():
             if "JBL" in line or "Harman" in line or JBL_SINK.split(".")[1] in line:
-                return line.split()[1]
+                return line.split()[0]
     except Exception:
         pass
-    return "@DEFAULT_SINK@"
+    return "0"
 
 
 def _read_volume() -> int:
     """Return the current JBL volume as an integer 0-100."""
     sink = _get_jbl_sink()
     
-    # Try the newer 'get-sink-volume' first, which works directly with @DEFAULT_SINK@
+    # Try the newer 'get-sink-volume' first
     try:
         result = subprocess.run(
             ["pactl", "get-sink-volume", sink],
@@ -791,17 +791,13 @@ def _read_volume() -> int:
         )
         lines = result.stdout.splitlines()
         
-        # If sink is @DEFAULT_SINK@, we need to find the default sink name first
-        if sink == "@DEFAULT_SINK@":
-            info_result = subprocess.run(["pactl", "info"], capture_output=True, text=True, timeout=3)
-            match = re.search(r'Default Sink:\s+(.*)', info_result.stdout)
-            if match:
-                sink = match.group(1).strip()
-                
         in_target = False
         for line in lines:
-            if f"Name: {sink}" in line:
+            if line.startswith(f"Sink #{sink}"):
                 in_target = True
+            elif line.startswith("Sink #"):
+                in_target = False
+                
             if in_target and "Volume:" in line and "%" in line:
                 match = re.search(r'(\d+)%', line)
                 if match:
@@ -814,17 +810,17 @@ def _read_volume() -> int:
 @app.get("/api/volume")
 async def api_get_volume():
     """Return the current JBL speaker volume (0-100)."""
-    vol = await asyncio.to_thread(_read_volume)
-    sink = await asyncio.to_thread(_get_jbl_sink)
+    loop = asyncio.get_event_loop()
+    vol = await loop.run_in_executor(None, _read_volume)
+    sink = await loop.run_in_executor(None, _get_jbl_sink)
     return {"ok": True, "volume": vol, "sink": sink}
 
 
 @app.post("/api/volume")
 async def api_set_volume(request: Request):
     """
-    Set the JBL speaker volume.
+    Set the speaker volume across all sinks.
     Body: { "volume": 0-100 }
-    Volume persists at the OS (PulseAudio) level until changed again.
     """
     try:
         body = await request.json()
@@ -834,13 +830,14 @@ async def api_set_volume(request: Request):
 
     vol = max(0, min(100, vol))  # clamp to 0-100
 
-    sink = await asyncio.to_thread(_get_jbl_sink)
+    loop = asyncio.get_event_loop()
 
     def _set():
         try:
+            cmd = f'for sink in $(pactl list sinks short | cut -f1); do pactl set-sink-volume "$sink" {vol}%; done'
             subprocess.run(
-                ["pactl", "set-sink-volume", sink, f"{vol}%"],
-                capture_output=True, text=True, timeout=3, check=True
+                cmd, shell=True, executable="/bin/bash",
+                capture_output=True, text=True, timeout=5, check=True
             )
             return True
         except subprocess.CalledProcessError as e:
@@ -850,13 +847,13 @@ async def api_set_volume(request: Request):
             log.error("Volume set error: %s", e)
             return False
 
-    ok = await asyncio.to_thread(_set)
+    ok = await loop.run_in_executor(None, _set)
     if not ok:
         raise HTTPException(status_code=500, detail="Failed to set volume via pactl.")
 
-    log.info("JBL volume set to %d%% (sink: %s)", vol, sink)
-    await broadcast({"type": "volume_changed", "volume": vol, "sink": sink})
-    return {"ok": True, "volume": vol, "sink": sink}
+    log.info("Volume set to %d%% for all sinks", vol)
+    await broadcast({"type": "volume_changed", "volume": vol, "sink": "all"})
+    return {"ok": True, "volume": vol, "sink": "all"}
 
 
 # ===========================================================================

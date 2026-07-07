@@ -36,6 +36,11 @@ Audio pipeline (child process):
   on-the-fly using Python's standard audioop.ratecv (no extra dependencies).
 
 Pre-run checklist:
+
+    source /home/unitree/miniforge3/etc/profile.d/conda.sh
+    conda activate g1_voice_env
+
+
   [ ] Run check_lowstate.py — confirm mode_machine == 1
   [ ] Robot hoisted / on a stand — feet clear of ground
   [ ] Someone physically present with power-button access
@@ -83,7 +88,7 @@ JBL_CHUNK_FRAMES  = 1024           # frames per PyAudio write call
 # ─────────────────────────────────────────────────────────────────────────────
 #  Configuration
 # ─────────────────────────────────────────────────────────────────────────────
-NETWORK_IFACE        = "enp4s0"
+NETWORK_IFACE        = "eth0"
 CTRL_HZ              = 200
 KP_ARM               = 60.0
 KD_ARM               = 3.0
@@ -116,7 +121,7 @@ SILENCE_THRESHOLD = 0.05
 MIN_SILENCE_DUR   = 0.50   # merge silences shorter than this (prevents gesture thrash)
 MIN_SPEECH_DUR    = 0.15   # ignore bursts shorter than this
 
-GESTURES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gestures.json")
+GESTURES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "robot_audio/gestures.json")
 try:
     with open(GESTURES_FILE, "r") as f:
         GESTURES = json.load(f)
@@ -798,3 +803,4 @@ if __name__ == "__main__":
         iface        = args.iface,
         gesture_path = args.gesture,
     )
+
