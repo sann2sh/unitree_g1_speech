@@ -1,6 +1,6 @@
 import { state, updateState } from './state.js';
 import { ws, sendCmd } from './api.js';
-import { renderState } from './ui.js';
+import { renderState, logTerminal } from './ui.js';
 
 const $ = id => document.getElementById(id);
 
@@ -14,11 +14,13 @@ export function handleArmLock() {
       ws.send(JSON.stringify({ type: 'lock' }));
     }
     updateState({ interfaceState: 'LOCKED' });
+    logTerminal('Interface manually LOCKED', 'warn');
   } else {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'arm' }));
     }
     updateState({ interfaceState: 'ARMED' });
+    logTerminal('Interface manually ARMED', 'ok');
   }
   renderState();
 }
@@ -28,6 +30,7 @@ export function handleEstop() {
 
   updateState({ estopActive: true, interfaceState: 'LOCKED' });
   renderState();
+  logTerminal('SOFTWARE E-STOP ACTIVATED!', 'err');
 
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: 'estop' }));
@@ -61,6 +64,7 @@ export function setupControls() {
             .then(() => {
               updateState({ estopActive: false, interfaceState: 'LOCKED' });
               renderState();
+              logTerminal('E-Stop reset. Interface is LOCKED.', 'info');
               if (elEstopReset) elEstopReset.style.display = 'none';
             });
       });

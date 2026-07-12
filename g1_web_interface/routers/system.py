@@ -15,11 +15,24 @@ router = APIRouter()
 async def root(request: Request):
     """Serve the main dashboard UI."""
     return templates.TemplateResponse(
-        "index.html",
-        {
+        request=request,
+        name="index.html",
+        context={
             "request": request,
             "initial_state": get_iface().value,
             "sdk_mode": robot._sdk_mode,
+        },
+    )
+
+@router.get("/terminal", response_class=HTMLResponse)
+async def terminal_page(request: Request):
+    """Serve the web terminal UI."""
+    return templates.TemplateResponse(
+        request=request,
+        name="terminal.html",
+        context={
+            "request": request,
+            "initial_state": get_iface().value,
         },
     )
 

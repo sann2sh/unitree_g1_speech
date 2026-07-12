@@ -5,25 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Login — G1 Control Interface</title>
   <meta name="description" content="Secure login for Unitree G1 robot control interface." />
-  <meta name="theme-color" content="#0d0f14" />
+  <meta name="theme-color" content="#F8F9FA" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
-      --bg-base:      #0d0f14;
-      --bg-card:      rgba(255,255,255,0.04);
-      --bg-input:     rgba(255,255,255,0.06);
-      --border:       rgba(255,255,255,0.08);
-      --accent:       #6366f1;
-      --accent-hover: #818cf8;
-      --text:         #e2e8f0;
-      --text-muted:   #64748b;
-      --error:        #ef4444;
-      --success:      #22c55e;
+      --bg-base:      #F8F9FA;
+      --bg-card:      #FFFFFF;
+      --bg-input:     #FFFFFF;
+      --border:       #E5E7EB;
+      --accent:       #4F46E5;
+      --accent-hover: #4338CA;
+      --text:         #111827;
+      --text-muted:   #6B7280;
+      --error:        #EF4444;
+      --success:      #10B981;
     }
 
     html, body {
@@ -36,21 +36,7 @@
       justify-content: center;
     }
 
-    /* animated gradient background */
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      background:
-        radial-gradient(ellipse 80% 60% at 20% 10%, rgba(99,102,241,0.12) 0%, transparent 60%),
-        radial-gradient(ellipse 60% 40% at 80% 80%, rgba(34,211,238,0.07) 0%, transparent 55%);
-      pointer-events: none;
-      z-index: 0;
-    }
-
     .login-wrap {
-      position: relative;
-      z-index: 1;
       width: 100%;
       max-width: 400px;
       padding: 24px 16px;
@@ -60,20 +46,11 @@
       text-align: center;
       margin-bottom: 32px;
     }
-    .brand-icon {
-      font-size: 48px;
-      display: block;
-      margin-bottom: 12px;
-      filter: drop-shadow(0 0 24px rgba(99,102,241,0.5));
-    }
     .brand-title {
       font-size: 22px;
       font-weight: 700;
       letter-spacing: -0.02em;
-      background: linear-gradient(135deg, #e2e8f0, #6366f1);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
+      color: var(--text);
     }
     .brand-sub {
       font-size: 12px;
@@ -86,12 +63,9 @@
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
-      border-radius: 20px;
+      border-radius: 12px;
       padding: 32px 28px;
-      backdrop-filter: blur(20px);
-      box-shadow:
-        0 0 0 1px rgba(255,255,255,0.03) inset,
-        0 32px 64px rgba(0,0,0,0.4);
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
     }
 
     .field {
@@ -100,9 +74,9 @@
     label {
       display: block;
       font-size: 12px;
-      font-weight: 500;
+      font-weight: 600;
       color: var(--text-muted);
-      letter-spacing: 0.08em;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
       margin-bottom: 8px;
     }
@@ -111,8 +85,8 @@
       width: 100%;
       background: var(--bg-input);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 13px 16px;
+      border-radius: 8px;
+      padding: 12px 16px;
       font-size: 15px;
       font-family: inherit;
       color: var(--text);
@@ -123,38 +97,38 @@
     input[type="text"]:focus,
     input[type="password"]:focus {
       border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
     }
     input[type="text"]::placeholder,
     input[type="password"]::placeholder {
-      color: var(--text-muted);
+      color: #9CA3AF;
     }
 
     .btn-login {
       width: 100%;
       margin-top: 8px;
       padding: 14px;
-      background: linear-gradient(135deg, var(--accent), #818cf8);
+      background: var(--accent);
       border: none;
-      border-radius: 10px;
+      border-radius: 8px;
       color: white;
       font-size: 15px;
       font-weight: 600;
       font-family: inherit;
       cursor: pointer;
       letter-spacing: 0.02em;
-      transition: opacity 0.2s, transform 0.15s, box-shadow 0.2s;
-      box-shadow: 0 4px 24px rgba(99,102,241,0.35);
+      transition: background 0.2s, transform 0.15s;
     }
-    .btn-login:hover  { opacity: 0.9; box-shadow: 0 6px 32px rgba(99,102,241,0.5); }
-    .btn-login:active { transform: scale(0.98); }
+    .btn-login:hover  { background: var(--accent-hover); }
+    .btn-login:active { transform: translateY(1px); }
+    .btn-login:disabled { opacity: 0.7; cursor: not-allowed; }
 
     .error-msg {
-      display: {% if error %}flex{% else %}none{% endif %};
+      display: flex;
       align-items: center;
       gap: 8px;
-      background: rgba(239,68,68,0.12);
-      border: 1px solid rgba(239,68,68,0.3);
+      background: rgba(239,68,68,0.1);
+      border: 1px solid rgba(239,68,68,0.2);
       border-radius: 8px;
       padding: 10px 14px;
       font-size: 13px;
@@ -163,13 +137,12 @@
     }
 
     .security-note {
-      margin-top: 20px;
+      margin-top: 24px;
       text-align: center;
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-muted);
       line-height: 1.6;
     }
-    .security-note a { color: var(--accent); text-decoration: none; }
 
     /* show password toggle */
     .input-wrap {
@@ -195,7 +168,6 @@
 
 <div class="login-wrap">
   <div class="brand">
-    <span class="brand-icon">🤖</span>
     <div class="brand-title">G1 Control Interface</div>
     <div class="brand-sub">Unitree SDK2 · Secure Access</div>
   </div>
@@ -210,6 +182,8 @@
     <form method="POST" action="/auth/login" autocomplete="on">
       <!-- CSRF token hidden field -->
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <!-- Redirect destination -->
+      <input type="hidden" name="next" value="{{ next_url }}" />
 
       <div class="field">
         <label for="username">Username</label>
@@ -241,14 +215,14 @@
       </div>
 
       <button type="submit" class="btn-login" id="login-btn">
-        🔓 Sign In
+        Sign In
       </button>
     </form>
-
-    <div class="security-note">
-      🔒 Connection encrypted with TLS.<br/>
-      Session expires after 24 hours of inactivity.
-    </div>
+  </div>
+  
+  <div class="security-note">
+    🔒 Connection encrypted with TLS.<br/>
+    Session expires after 24 hours of inactivity.
   </div>
 </div>
 
@@ -265,8 +239,11 @@
   // Add loading state to button
   document.querySelector('form').addEventListener('submit', () => {
     const btn = document.getElementById('login-btn');
-    btn.textContent = '⏳ Signing in…';
-    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    // Use setTimeout to allow the form submit event to propagate before disabling
+    setTimeout(() => {
+      btn.disabled = true;
+    }, 0);
   });
 </script>
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>G1 Control Interface – Unitree</title>
   <meta name="description" content="Real-time web dashboard for Unitree G1 robot control over Wi-Fi. Supports ARMED/LOCKED safety states, E-Stop, gait commands, and telemetry monitoring." />
-  <meta name="theme-color" content="#0d0f14" />
+  <meta name="theme-color" content="#F9FAFB" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="G1 Control" />
@@ -13,206 +13,171 @@
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 
-<!-- Server-rendered initial state passed to JS via data attribute -->
 <body data-init-state="{{ initial_state }}">
 
 <div class="app-wrapper">
 
   <!-- ================================================================
-       HEADER
+       SIDEBAR
        ================================================================ -->
-  <header class="header">
-    <div class="header-brand">
-      <div class="brand-logo">🤖</div>
-      <div>
-        <div class="brand-title">G1 Control Interface</div>
-        <div class="brand-subtitle">Unitree SDK2 · High-Level Control</div>
-      </div>
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="brand-title">G1 Control</div>
     </div>
-
-    <div class="header-status-bar">
-      <div class="conn-badge disconnected" id="conn-badge">
-        <span class="dot" id="conn-dot"></span>
-        <span id="conn-text">Disconnected</span>
-      </div>
-      <div class="sdk-chip" id="sdk-chip">
-        {{ sdk_mode | upper }}
-      </div>
-      <!-- Logout -->
+    <nav class="sidebar-nav">
+      <div class="nav-group-label">Main</div>
+      <a href="/" class="nav-item active">
+        <span class="nav-icon">📊</span>
+        Dashboard
+      </a>
+      <a href="#" class="nav-item">
+        <span class="nav-icon">🎥</span>
+        Video Player
+      </a>
+      <a href="/terminal" class="nav-item">
+        <span class="nav-icon">⌨️</span>
+        Terminal
+      </a>
+    </nav>
+    <div class="sidebar-footer">
       <form method="POST" action="/auth/logout" style="margin:0;">
-        <button type="submit" class="btn btn-ghost"
-          style="padding:5px 12px; font-size:11px; opacity:0.7;"
-          aria-label="Logout"
-          data-tooltip="Sign out of the control interface"
-        >🚪 Logout</button>
+        <button type="submit" class="nav-logout">
+          <span class="nav-icon">🚪</span>
+          Sign Out
+        </button>
       </form>
     </div>
-  </header>
+  </aside>
 
   <!-- ================================================================
-       STATE BANNER (LOCKED / ARMED / ESTOP)
+       MAIN WRAPPER
        ================================================================ -->
-  <div class="state-banner locked" id="state-banner">
-    <div class="state-label">
-      <span class="state-icon" id="state-icon">🔒</span>
-      <div>
-        <div class="state-text-primary" id="state-text-primary">INTERFACE LOCKED</div>
-        <div class="state-text-secondary" id="state-text-secondary">
-          Press ARM to enable robot commands. All actions are currently disabled.
+  <div class="main-wrapper">
+    
+    <!-- ================================================================
+         TOP BAR
+         ================================================================ -->
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <button class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle Menu">☰</button>
+        <div class="page-title">Dashboard</div>
+      </div>
+      <div class="top-bar-right">
+        <!-- E-Stop Button mapped here for global accessibility -->
+        <button id="estop-btn" class="btn btn-danger" aria-label="Emergency Stop" data-tooltip="Immediately halt all motion">⛔ E-STOP</button>
+        
+        <div class="latency-badge" id="latency-display">Lat: —</div>
+        
+        <div class="sdk-chip" id="sdk-chip">
+          {{ sdk_mode | upper }}
+        </div>
+        
+        <div class="conn-badge disconnected" id="conn-badge">
+          <span class="dot" id="conn-dot"></span>
+          <span id="conn-text">Disconnected</span>
         </div>
       </div>
-    </div>
+    </header>
 
-    <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-      <!-- ARM / LOCK TOGGLE – PROMINENT CONTROL -->
-      <button
-        id="arm-lock-btn"
-        class="btn btn-arm"
-        aria-label="Toggle interface armed state"
-        data-tooltip="Toggle between ARMED and LOCKED modes"
-      >
-        ✅ Arm Interface
-      </button>
-
-      <!-- E-Stop Reset (hidden until E-Stop is active) -->
-      <button
-        id="estop-reset-btn"
-        class="btn btn-ghost"
-        style="display:none;"
-        aria-label="Reset E-Stop"
-        data-tooltip="Clear E-Stop and return to LOCKED state"
-      >
-        🔄 Reset E-Stop
-      </button>
-    </div>
-  </div>
-
-  <!-- ================================================================
-       MAIN DASHBOARD
-       ================================================================ -->
-  <main class="dashboard">
-
-    <!-- ===== LEFT COLUMN ===== -->
-    <div style="display:flex; flex-direction:column; gap:16px;">
-
-      <!-- E-STOP BUTTON (always visible, highest priority) -->
-      <button
-        id="estop-btn"
-        aria-label="Emergency Stop"
-        data-tooltip="Press ESC key or click to immediately halt all motion"
-      >
-        ⛔ EMERGENCY STOP
-      </button>
-
-      <!-- RC Override Banner -->
-      <div class="rc-override-banner" id="rc-override-banner">
-        <span class="rc-pulse"></span>
-        🕹 RC OVERRIDE ACTIVE — Physical remote has priority. UI commands paused.
-      </div>
-
-
-
-
-    </div><!-- /LEFT COLUMN -->
-
-    <!-- ===== RIGHT COLUMN ===== -->
-    <div style="display:flex; flex-direction:column; gap:16px;">
-
-      <!-- Status / Telemetry Panel -->
-      <div class="card">
-        <div class="card-header">
-          <div class="card-icon">📡</div>
-          <span class="card-title">Telemetry</span>
+    <!-- ================================================================
+         PAGE CONTENT
+         ================================================================ -->
+    <main class="page-content" id="page-content">
+      
+      <!-- STATE BANNER -->
+      <div class="state-banner locked" id="state-banner">
+        <div class="state-label">
+          <span class="state-icon" id="state-icon">🔒</span>
+          <div>
+            <div class="state-text-primary" id="state-text-primary">INTERFACE LOCKED</div>
+            <div class="state-text-secondary" id="state-text-secondary">
+              Press ARM to enable robot commands. All actions are disabled.
+            </div>
+          </div>
         </div>
-
-        <div class="telemetry-grid">
-          <div class="telem-row">
-            <span class="telem-key">SDK Mode</span>
-            <span class="telem-val warn" id="telem-mode">—</span>
-          </div>
-          <div class="telem-row">
-            <span class="telem-key">Interface</span>
-            <span class="telem-val warn" id="telem-interface">LOCKED</span>
-          </div>
-          <div class="telem-row">
-            <span class="telem-key">RC Override</span>
-            <span class="telem-val ok" id="telem-rc">INACTIVE</span>
-          </div>
-          <div class="telem-row">
-            <span class="telem-key">RC Axes</span>
-            <span class="telem-val" id="telem-rc-vals" style="font-size:10px;">—</span>
-          </div>
-          <div class="telem-row">
-            <span class="telem-key">E-Stop</span>
-            <span class="telem-val ok" id="telem-estop">CLEAR</span>
-          </div>
-          <div class="telem-row">
-            <span class="telem-key">WS Clients</span>
-            <span class="telem-val" id="telem-clients">—</span>
-          </div>
+        <div class="state-actions">
+          <button id="arm-lock-btn" class="btn btn-arm" aria-label="Toggle interface armed state">
+            ✅ Arm Interface
+          </button>
+          <button id="estop-reset-btn" class="btn btn-outline" style="display:none;" aria-label="Reset E-Stop">
+            🔄 Reset E-Stop
+          </button>
         </div>
       </div>
 
+      <!-- DASHBOARD GRID -->
+      <div class="dashboard-grid">
+        
+        <!-- ===== LEFT COLUMN (Main Insights / Actions) ===== -->
+        <div class="col-span-8" style="display: flex; flex-direction: column; gap: 24px;">
+          
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Predefined Actions</span>
+              <span class="card-icon">🎯</span>
+            </div>
 
+            <!-- RC Override Banner -->
+            <div class="rc-override-banner" id="rc-override-banner">
+              <span class="rc-pulse"></span>
+              🕹 RC OVERRIDE ACTIVE — Physical remote has priority. UI commands paused.
+            </div>
 
-      <!-- Priority Hierarchy Reference -->
-      <div class="card">
-        <div class="card-header">
-          <div class="card-icon">⚡</div>
-          <span class="card-title">Priority Hierarchy</span>
-        </div>
-        <div style="display:flex; flex-direction:column; gap:8px;">
-          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
-            <span style="background:var(--estop-primary); color:white; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">1</span>
-            <span style="color:var(--estop-primary); font-weight:600;">Software E-Stop</span>
+            <div class="action-grid">
+              <button class="btn action-btn" id="btn-stand">Stand</button>
+              <button class="btn action-btn" id="btn-sit">Sit</button>
+              <button class="btn action-btn" id="btn-balance">Balance Stand</button>
+              <button class="btn action-btn" id="btn-hello">Hello</button>
+              <button class="btn action-btn" id="btn-wave-right">Wave (R)</button>
+              <button class="btn action-btn" id="btn-wave-left">Wave (L)</button>
+              <button class="btn action-btn" id="btn-dance">Dance</button>
+              <button class="btn action-btn" id="btn-jump">Jump</button>
+              <button class="btn action-btn" id="btn-stop" style="color:var(--estop-primary);">Stop Action</button>
+            </div>
           </div>
-          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
-            <span style="background:var(--locked-primary); color:black; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">2</span>
-            <span style="color:var(--locked-primary);">Heartbeat Timeout</span>
+
+        </div><!-- /LEFT COLUMN -->
+
+
+        <!-- ===== RIGHT COLUMN (Operational) ===== -->
+        <div class="col-span-4" style="display: flex; flex-direction: column; gap: 24px;">
+          
+          <!-- Telemetry Card -->
+          <div class="card">
+            <div class="card-header" style="margin-bottom: 12px;">
+              <span class="card-title">System Telemetry</span>
+              <span class="card-icon">📡</span>
+            </div>
+            <div class="telem-compact-flex">
+              <div class="telem-badge"><span class="telem-key">SDK Mode:</span> <span class="telem-val warn" id="telem-mode">—</span></div>
+              <div class="telem-badge"><span class="telem-key">Interface:</span> <span class="telem-val warn" id="telem-interface">LOCKED</span></div>
+              <div class="telem-badge"><span class="telem-key">RC Override:</span> <span class="telem-val ok" id="telem-rc">INACTIVE</span></div>
+              <div class="telem-badge"><span class="telem-key">RC Axes:</span> <span class="telem-val" id="telem-rc-vals" style="font-size:10px;">—</span></div>
+              <div class="telem-badge"><span class="telem-key">E-Stop:</span> <span class="telem-val ok" id="telem-estop">CLEAR</span></div>
+              <div class="telem-badge"><span class="telem-key">WS Clients:</span> <span class="telem-val" id="telem-clients">—</span></div>
+            </div>
           </div>
-          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
-            <span style="background:var(--rc-primary); color:white; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">3</span>
-            <span style="color:var(--rc-primary);">RC Remote Override</span>
+
+          <!-- Terminal View Card -->
+          <div class="card" style="display: flex; flex-direction: column; flex-grow: 1; min-height: 250px;">
+            <div class="card-header" style="margin-bottom: 12px;">
+              <span class="card-title">Terminal Output</span>
+              <span class="card-icon">⌨️</span>
+            </div>
+            <div id="terminal-output" class="terminal-box">
+              <div class="terminal-line"><span class="term-time">[SYSTEM]</span> <span class="term-info">Terminal initialized. Ready.</span></div>
+            </div>
           </div>
-          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
-            <span style="background:var(--text-muted); color:white; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">4</span>
-            <span style="color:var(--text-secondary);">Interface LOCKED</span>
-          </div>
-          <div style="display:flex; align-items:center; gap:10px; font-size:12px;">
-            <span style="background:var(--armed-primary); color:black; border-radius:4px; padding:2px 7px; font-weight:700; min-width:24px; text-align:center;">5</span>
-            <span style="color:var(--armed-primary);">Interface ARMED</span>
-          </div>
-        </div>
-      </div>
+
+        </div><!-- /RIGHT COLUMN -->
+
+      </div><!-- /dashboard-grid -->
 
 
 
-      <!-- Safety Notes -->
-      <div class="card" style="border-color:rgba(239,68,68,0.2);">
-        <div class="card-header">
-          <div class="card-icon">⚠️</div>
-          <span class="card-title" style="color:var(--estop-primary);">Safety Notice</span>
-        </div>
-        <ul style="font-size:12px; color:var(--text-secondary); line-height:1.8; padding-left:16px;">
-          <li>Default state is always <strong style="color:var(--locked-primary);">LOCKED</strong> on connect.</li>
-          <li>E-Stop and heartbeat loss force <strong>High-Level Safe Stand</strong> — never Damp mode.</li>
-          <li>Physical RC remote <strong>always overrides</strong> UI commands.</li>
-          <li>All velocity values are hardware-clamped before SDK dispatch.</li>
-          <li>Keep clear of robot when <strong style="color:var(--armed-primary);">ARMED</strong>.</li>
-        </ul>
-      </div>
+    </main>
 
-    </div><!-- /RIGHT COLUMN -->
-
-  </main>
-
-  <!-- ================================================================
-       FOOTER
-       ================================================================ -->
-  <footer class="footer">
-    <span>G1 Web Control Interface · Unitree SDK2</span>
-    <span class="footer-latency" id="latency-display">Latency: —</span>
-  </footer>
+  </div><!-- /main-wrapper -->
 
 </div><!-- /app-wrapper -->
 
@@ -228,7 +193,7 @@
     </div>
     <div class="modal-actions">
       <button class="btn btn-danger" id="modal-confirm-reset" aria-label="Confirm E-Stop reset">Confirm Reset</button>
-      <button class="btn btn-ghost" id="modal-cancel" aria-label="Cancel E-Stop reset">Cancel</button>
+      <button class="btn btn-outline" id="modal-cancel" aria-label="Cancel E-Stop reset">Cancel</button>
     </div>
   </div>
 </div>
@@ -237,6 +202,30 @@
      SCRIPTS
      ================================================================ -->
 <script type="module" src="/static/js/app.js"></script>
+
+<script>
+  // Mobile sidebar toggle
+  document.addEventListener('DOMContentLoaded', () => {
+    const mobileBtn = document.getElementById('mobile-menu-btn');
+    const sidebar = document.getElementById('sidebar');
+    
+    if (mobileBtn && sidebar) {
+      mobileBtn.addEventListener('click', () => {
+        sidebar.classList.toggle('open');
+      });
+    }
+
+    // Close sidebar if clicking outside on mobile
+    const pageContent = document.getElementById('page-content');
+    if (pageContent && sidebar) {
+      pageContent.addEventListener('click', () => {
+        if (window.innerWidth <= 1024 && sidebar.classList.contains('open')) {
+          sidebar.classList.remove('open');
+        }
+      });
+    }
+  });
+</script>
 
 </body>
 </html>

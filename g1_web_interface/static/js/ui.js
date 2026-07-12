@@ -121,3 +121,19 @@ export function updateTelemetry(data) {
       `LX:${r.lx?.toFixed(2)} LY:${r.ly?.toFixed(2)} RX:${r.rx?.toFixed(2)} RY:${r.ry?.toFixed(2)}`;
   }
 }
+
+export function logTerminal(msg, type = 'info') {
+  const term = document.getElementById('terminal-output');
+  if (!term) return;
+  const time = new Date().toLocaleTimeString('en-US', { hour12: false });
+  const line = document.createElement('div');
+  line.className = 'terminal-line';
+  line.innerHTML = `<span class="term-time">[${time}]</span> <span class="term-${type}">${msg}</span>`;
+  term.appendChild(line);
+  // Keep scrolling to bottom
+  term.scrollTop = term.scrollHeight;
+  // Keep max lines to prevent memory issues
+  if (term.childElementCount > 100) {
+    term.removeChild(term.firstChild);
+  }
+}

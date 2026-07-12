@@ -1,5 +1,5 @@
 import { state, updateState } from './state.js';
-import { renderConnection, renderState, renderRCOverride, updateTelemetry } from './ui.js';
+import { renderConnection, renderState, renderRCOverride, updateTelemetry, logTerminal } from './ui.js';
 
 const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 const WS_URL = `${wsProtocol}//${window.location.host}/ws`;
@@ -34,6 +34,7 @@ function onWsOpen() {
   updateState({ wsConnected: true });
   reconnectDelay = RECONNECT_BASE_MS;
   renderConnection('connected');
+  logTerminal('WebSocket connected to robot', 'ok');
   startHeartbeat();
 }
 
@@ -41,6 +42,7 @@ function onWsClose(event) {
   updateState({ wsConnected: false });
   stopHeartbeat();
   renderConnection('disconnected');
+  logTerminal('WebSocket connection lost', 'err');
 
   clearTimeout(reconnectTimer);
   reconnectTimer = setTimeout(() => {
@@ -112,9 +114,11 @@ function onWsMessage(event) {
       break;
 
     case 'cmd_ack':
+      logTerminal(`Command acknowledged: ${msg.cmd}`, 'ok');
       break;
     case 'cmd_rejected':
       console.warn(`Command rejected: ${msg.reason}`);
+      logTerminal(`Command rejected: ${msg.reason}`, 'err');
       break;
   }
 }
@@ -135,21 +139,26 @@ function stopHeartbeat() {
 export function sendCmd(cmd, payload = {}) {
   if (state.estopActive) {
     console.error(`Command '${cmd}' blocked – E-Stop active.`);
+    logTerminal(`Command blocked: E-Stop active`, 'err');
     return;
   }
   if (state.interfaceState !== 'ARMED') {
     console.warn(`Command '${cmd}' blocked – interface is LOCKED.`);
+    logTerminal(`Command blocked: Interface locked`, 'warn');
     return;
   }
   if (state.rcOverride) {
     console.warn(`Command '${cmd}' blocked – RC override active.`);
+    logTerminal(`Command blocked: RC override active`, 'warn');
     return;
   }
   if (!ws || ws.readyState !== WebSocket.OPEN) {
     console.error(`Command '${cmd}' blocked – WebSocket not connected.`);
+    logTerminal(`Command blocked: WebSocket disconnected`, 'err');
     return;
   }
 
+  logTerminal(`Sending command: ${cmd}`, 'cmd');
   ws.send(JSON.stringify({ type: 'cmd', cmd, ...payload }));
 }
 
