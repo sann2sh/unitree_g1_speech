@@ -36,14 +36,6 @@
   --text-secondary:   #94a3b8;
   --text-muted:       #475569;
 
-  /* Terminal */
-  --terminal-bg:      #05080f;
-  --terminal-border:  rgba(59, 130, 246, 0.2);
-  --terminal-text:    #64748b;
-  --terminal-info:    #38bdf8;
-  --terminal-warn:    #fb923c;
-  --terminal-error:   #f87171;
-  --terminal-success: #4ade80;
 
   /* Layout */
   --radius-sm:        6px;
@@ -519,64 +511,7 @@ body::before {
   50% { background: linear-gradient(135deg, rgba(239,68,68,0.5), rgba(239,68,68,0.25)); }
 }
 
-@keyframes progress-shimmer {
-  0%   { opacity: 0.7; }
-  50%  { opacity: 1.0; }
-  100% { opacity: 0.7; }
-}
 
-/* --------------------------------------------------------------------------
-   Joystick / Movement Controls
-   -------------------------------------------------------------------------- */
-.joystick-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.joystick-labels {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  width: 160px;
-  text-align: center;
-}
-
-.joystick-labels .jbtn {
-  padding: 8px 4px;
-  font-size: 11px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: var(--transition-fast);
-  user-select: none;
-}
-
-.joystick-labels .jbtn:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--text-primary);
-  background: var(--bg-card-hover);
-}
-
-.joystick-labels .jbtn:active:not(:disabled) {
-  background: rgba(59,130,246,0.15);
-}
-
-.joystick-labels .jbtn.center-stop {
-  background: rgba(239,68,68,0.1);
-  border-color: rgba(239,68,68,0.3);
-  color: var(--estop-primary);
-}
-
-.vel-display {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 11px;
-  color: var(--text-muted);
-  text-align: center;
-}
 
 /* --------------------------------------------------------------------------
    Action Grid
@@ -642,35 +577,6 @@ body::before {
   animation: pulse-dot 0.6s ease-in-out infinite;
 }
 
-/* --------------------------------------------------------------------------
-   Terminal Log
-   -------------------------------------------------------------------------- */
-.terminal {
-  background: var(--terminal-bg);
-  border: 1px solid var(--terminal-border);
-  border-radius: var(--radius-md);
-  padding: 14px;
-  height: 220px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
-  line-height: 1.7;
-  scroll-behavior: smooth;
-}
-
-.terminal::-webkit-scrollbar { width: 4px; }
-.terminal::-webkit-scrollbar-track { background: transparent; }
-.terminal::-webkit-scrollbar-thumb { background: var(--text-muted); border-radius: 2px; }
-
-.log-line { display: flex; gap: 10px; word-break: break-word; }
-.log-ts { color: var(--text-muted); flex-shrink: 0; }
-.log-line > span:nth-child(2) { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.log-info { color: var(--terminal-info); }
-.log-warn { color: var(--terminal-warn); }
-.log-error { color: var(--terminal-error); }
-.log-success { color: var(--terminal-success); }
-.log-cmd { color: #c084fc; }
 
 /* --------------------------------------------------------------------------
    Footer
@@ -843,17 +749,6 @@ body::before {
     font-size: 13px;
   }
 
-  /* D-pad — fill width, bigger buttons */
-  .joystick-container { width: 100%; }
-  .joystick-labels {
-    width: 100%;
-    max-width: 240px;
-  }
-  .joystick-labels .jbtn {
-    padding: 14px 4px;
-    font-size: 16px;
-    min-height: 48px;
-  }
 
   /* E-Stop */
   #estop-btn { padding: 18px; font-size: 16px; }
