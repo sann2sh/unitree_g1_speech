@@ -19,9 +19,9 @@ After install, open a browser on any device connected to the robot's Wi-Fi:
 
 | Method | URL | Notes |
 |---|---|---|
-| **mDNS name** *(preferred)* | `http://g1robot.local:8080` | Works on macOS, Linux, Android. No IP needed. |
-| **Current wlan0 IP** | `http://192.168.1.x:8080` | Your current IP (may change on reboot if DHCP) |
-| **Static IP** *(optional)* | `http://192.168.1.200:8080` | See "Static IP" section below |
+| **mDNS name** *(preferred)* | `http://g1robot.local:8443` | Works on macOS, Linux, Android. No IP needed. |
+| **Current wlan0 IP** | `http://192.168.1.x:8443` | Your current IP (may change on reboot if DHCP) |
+| **Static IP** *(optional)* | `http://192.168.1.200:8443` | See "Static IP" section below |
 
 > **Windows users:** mDNS `.local` requires installing [Bonjour Print Services](https://support.apple.com/kb/DL999) (free, from Apple) or using the IP address directly.
 
