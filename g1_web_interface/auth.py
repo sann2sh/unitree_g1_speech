@@ -41,6 +41,15 @@ _sessions: dict = {}
 
 
 # ---------------------------------------------------------------------------
+# In-memory login rate limiting  {ip: {"failures": int, "locked_until": ts}}
+# ---------------------------------------------------------------------------
+_login_attempts: dict = {}
+MAX_ATTEMPTS_BEFORE_LOCKOUT = 5
+LOCKOUT_BASE_SECS = 30
+LOCKOUT_MAX_SECS = 900   # 15 min cap
+
+
+# ---------------------------------------------------------------------------
 # Password hashing — PBKDF2-SHA256
 # ---------------------------------------------------------------------------
 
@@ -152,6 +161,51 @@ def purge_expired_sessions() -> int:
     for t in expired:
         _sessions.pop(t, None)
     return len(expired)
+
+
+# ---------------------------------------------------------------------------
+# Login rate limiting — per-IP, exponential-backoff lockout
+# ---------------------------------------------------------------------------
+
+def get_lockout_remaining(ip: str) -> float:
+    """Return seconds remaining in lockout for this IP, or 0 if not locked out."""
+    entry = _login_attempts.get(ip)
+    if not entry:
+        return 0.0
+    remaining = entry["locked_until"] - time.time()
+    return remaining if remaining > 0 else 0.0
+
+
+def record_failed_login(ip: str) -> None:
+    """Record a failed login attempt and lock the IP out if over threshold."""
+    entry = _login_attempts.setdefault(ip, {"failures": 0, "locked_until": 0.0})
+    entry["failures"] += 1
+    entry["last_attempt"] = time.time()
+    if entry["failures"] >= MAX_ATTEMPTS_BEFORE_LOCKOUT:
+        extra = entry["failures"] - MAX_ATTEMPTS_BEFORE_LOCKOUT
+        lockout = min(LOCKOUT_BASE_SECS * (2 ** extra), LOCKOUT_MAX_SECS)
+        entry["locked_until"] = time.time() + lockout
+        log.warning(
+            "Login lockout: IP %s locked for %ds after %d failed attempts.",
+            ip, lockout, entry["failures"],
+        )
+
+
+def record_successful_login(ip: str) -> None:
+    """Clear any failed-attempt history for this IP."""
+    _login_attempts.pop(ip, None)
+
+
+def purge_stale_login_attempts() -> int:
+    """Remove attempt records that are old and not currently locked out."""
+    now = time.time()
+    stale = [
+        ip for ip, e in _login_attempts.items()
+        if now > e["locked_until"] and now - e.get("last_attempt", 0) > 3600
+    ]
+    for ip in stale:
+        _login_attempts.pop(ip, None)
+    return len(stale)
 
 
 # ---------------------------------------------------------------------------

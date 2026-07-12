@@ -11,9 +11,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from core.config import NETWORK_INTERFACE, SERVER_PORT, SSL_CERTFILE, SSL_KEYFILE
 from core.state import robot
-from auth import purge_expired_sessions, credentials_configured, is_authenticated
+from auth import purge_expired_sessions, purge_stale_login_attempts, credentials_configured, is_authenticated
 
-from routers import auth, system, commands, websocket
+from routers import auth, system, commands, websocket, terminal
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,6 +36,7 @@ async def lifespan(app: FastAPI):
             n = purge_expired_sessions()
             if n:
                 log.info("Session GC: purged %d expired session(s).", n)
+            purge_stale_login_attempts()
 
     asyncio.create_task(_session_gc())
 
@@ -55,6 +56,31 @@ app = FastAPI(title="G1 Web Control Interface", lifespan=lifespan)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Adds standard security headers to every response."""
+
+    _CSP = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data:; "
+        "connect-src 'self' ws: wss:; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
+
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = self._CSP
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        return response
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     _PUBLIC = ("/login", "/auth/", "/static/", "/favicon")
 
@@ -70,11 +96,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 app.add_middleware(AuthMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(auth.router)
 app.include_router(system.router)
 app.include_router(commands.router)
 app.include_router(websocket.router)
+app.include_router(terminal.router)
 
 if __name__ == "__main__":
     ssl_kwargs = {}
