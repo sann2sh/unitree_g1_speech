@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Video Sync — G1 Control Interface</title>
+  <meta name="description" content="Video-sync player for Unitree G1 speech + gesture playback." />
+  <meta name="theme-color" content="#111827" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <style>
+    /* Video page overrides */
+    .page-content {
+      padding: 0 !important;
+      display: flex;
+      flex-direction: column;
+    }
+    .video-container {
+      flex-grow: 1;
+      background: #000;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .video-container video {
+      max-width: 100%;
+      max-height: 100%;
+    }
+    .video-placeholder {
+      color: #6B7280;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 14px;
+      text-align: center;
+      padding: 24px;
+    }
+    .video-status-bar {
+      height: 28px;
+      background: #1F2937;
+      border-top: 1px solid #374151;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: #9CA3AF;
+      flex-shrink: 0;
+    }
+    .video-status-bar .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #EF4444;
+      display: inline-block;
+      margin-right: 6px;
+      transition: background 0.3s;
+    }
+    .video-status-bar .status-dot.connected {
+      background: #10B981;
+    }
+    #video-file-input {
+      color: #E5E7EB;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+    }
+  </style>
+</head>
+
+<body data-init-state="{{ initial_state }}">
+
+<div class="app-wrapper">
+
+  <!-- SIDEBAR (same as dashboard) -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="brand-title">G1 Control</div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-group-label">Main</div>
+      <a href="/" class="nav-item">
+        <span class="nav-icon">📊</span>
+        Dashboard
+      </a>
+      <a href="/video" class="nav-item active">
+        <span class="nav-icon">🎥</span>
+        Video Player
+      </a>
+      <a href="/terminal" class="nav-item">
+        <span class="nav-icon">⌨️</span>
+        Terminal
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      <form method="POST" action="/auth/logout" style="margin:0;">
+        <button type="submit" class="nav-logout">
+          <span class="nav-icon">🚪</span>
+          Sign Out
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <!-- MAIN WRAPPER -->
+  <div class="main-wrapper">
+
+    <!-- TOP BAR -->
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <button class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle Menu">☰</button>
+        <div class="page-title">Video Player</div>
+      </div>
+      <div class="top-bar-right">
+        <input type="file" accept="video/*" id="video-file-input" />
+        <div class="conn-badge disconnected" id="conn-badge">
+          <span class="dot" id="conn-dot"></span>
+          <span id="conn-text">Disconnected</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- PAGE CONTENT -->
+    <main class="page-content" id="page-content">
+      <div class="video-container" id="video-container">
+        <div class="video-placeholder" id="video-placeholder">
+          Select a video file above.<br>It will start automatically when the robot begins speaking.
+        </div>
+        <video id="sync-video" muted playsinline style="display:none;"></video>
+      </div>
+      <div class="video-status-bar">
+        <div>
+          <span class="status-dot" id="video-status-dot"></span>
+          <span id="video-status-text">Disconnected</span>
+        </div>
+        <div id="video-file-name">No file selected</div>
+      </div>
+    </main>
+
+  </div><!-- /main-wrapper -->
+
+</div><!-- /app-wrapper -->
+
+<script>
+  // ── Mobile sidebar toggle ──────────────────────────────────────────
+  document.addEventListener('DOMContentLoaded', () => {
+    const mobileBtn = document.getElementById('mobile-menu-btn');
+    const sidebar = document.getElementById('sidebar');
+    if (mobileBtn && sidebar) {
+      mobileBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
+    }
+    const pageContent = document.getElementById('page-content');
+    if (pageContent && sidebar) {
+      pageContent.addEventListener('click', () => {
+        if (window.innerWidth <= 1024 && sidebar.classList.contains('open')) {
+          sidebar.classList.remove('open');
+        }
+      });
+    }
+  });
+
+  // ── Video element setup ──────────────────────────────────────────────
+  const video = document.getElementById('sync-video');
+  const placeholder = document.getElementById('video-placeholder');
+  const fileInput = document.getElementById('video-file-input');
+  const fileNameDisplay = document.getElementById('video-file-name');
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    video.src = URL.createObjectURL(file);
+    video.style.display = 'block';
+    placeholder.style.display = 'none';
+    video.pause();
+    video.currentTime = 0;
+    fileNameDisplay.textContent = file.name;
+  });
+
+  // ── WebSocket connection ───────────────────────────────────────────
+  const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  let ws = null;
+  let reconnectTimer = null;
+  let reconnectDelay = 1000;
+
+  const statusDot = document.getElementById('video-status-dot');
+  const statusText = document.getElementById('video-status-text');
+  const connBadge = document.getElementById('conn-badge');
+  const connText = document.getElementById('conn-text');
+
+  function setStatus(connected) {
+    if (statusDot) statusDot.className = 'status-dot' + (connected ? ' connected' : '');
+    if (statusText) statusText.textContent = connected ? 'Connected' : 'Disconnected';
+    if (connBadge) connBadge.className = 'conn-badge ' + (connected ? 'connected' : 'disconnected');
+    if (connText) connText.textContent = connected ? 'Connected' : 'Disconnected';
+  }
+
+  function connect() {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+
+    ws = new WebSocket(`${wsProto}//${window.location.host}/ws/video`);
+
+    ws.addEventListener('open', () => {
+      setStatus(true);
+      reconnectDelay = 1000;
+    });
+
+    ws.addEventListener('message', (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.type === 'play' && video.src) {
+        video.currentTime = 0;
+        video.play().catch((e) => console.error('Video play() failed:', e));
+      }
+    });
+
+    ws.addEventListener('close', (event) => {
+      setStatus(false);
+      if (event.code === 4401) {
+        return; // auth failed — don't reconnect
+      }
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => {
+        reconnectDelay = Math.min(reconnectDelay * 1.5, 8000);
+        connect();
+      }, reconnectDelay);
+    });
+
+    ws.addEventListener('error', () => {
+      // close handler will fire next
+    });
+  }
+
+  connect();
+</script>
+
+</body>
+</html>

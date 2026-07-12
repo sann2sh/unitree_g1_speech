@@ -40,6 +40,10 @@ def set_estop(v: bool) -> None:
 active_ws_clients: Set[WebSocket] = set()
 active_task_handles: list = []
 
+# Video-sync clients — kept separate from active_ws_clients so a video-only tab
+# never participates in the robot-control heartbeat/force_lock logic on /ws.
+video_ws_clients: Set[WebSocket] = set()
+
 async def broadcast(message: dict) -> None:
     """Broadcast a JSON message to all connected WebSocket clients."""
     if not active_ws_clients:
@@ -52,6 +56,19 @@ async def broadcast(message: dict) -> None:
         except Exception:
             disconnected.add(ws)
     active_ws_clients.difference_update(disconnected)
+
+async def broadcast_video(message: dict) -> None:
+    """Broadcast a JSON message to all connected video-sync WebSocket clients."""
+    if not video_ws_clients:
+        return
+    payload = json.dumps(message)
+    disconnected = set()
+    for ws in video_ws_clients:
+        try:
+            await ws.send_text(payload)
+        except Exception:
+            disconnected.add(ws)
+    video_ws_clients.difference_update(disconnected)
 
 async def cancel_active_tasks(reason: str = "override") -> None:
     """Cancel all running UI-dispatched async motion tasks."""

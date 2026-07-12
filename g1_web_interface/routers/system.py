@@ -36,6 +36,18 @@ async def terminal_page(request: Request):
         },
     )
 
+@router.get("/video", response_class=HTMLResponse)
+async def video_page(request: Request):
+    """Serve the video-sync player UI."""
+    return templates.TemplateResponse(
+        request=request,
+        name="video.html",
+        context={
+            "request": request,
+            "initial_state": get_iface().value,
+        },
+    )
+
 @router.get("/api/status")
 async def api_status():
     """Return current system status."""

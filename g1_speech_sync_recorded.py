@@ -61,6 +61,7 @@ import audioop
 import wave
 import multiprocessing as mp
 import numpy as np
+import requests
 
 # ── wav.py — all audio I/O delegated here ────────────────────────────────────
 from wav import read_and_convert_wav, WAV_RATE
@@ -83,6 +84,18 @@ except ImportError as e:
 JBL_SPEAKER_NAME  = "JBL Flip 7"   # substring matched against PyAudio device names
 JBL_TARGET_RATE   = 48000          # JBL USB-C ALSA driver requires exactly 48 kHz
 JBL_CHUNK_FRAMES  = 1024           # frames per PyAudio write call
+
+# ── Video-sync trigger (g1_web_interface) ─────────────────────────────────────
+# Fires the browser-local video's play() at the same instant audio+gestures start.
+# See g1_web_interface/routers/video.py — self-signed TLS cert, hence verify=False.
+VIDEO_SYNC_URL = f"https://127.0.0.1:{os.environ.get('SERVER_PORT', '8443')}/api/video/trigger"
+
+
+def _fire_video_trigger():
+    try:
+        requests.post(VIDEO_SYNC_URL, timeout=0.5, verify=False)
+    except Exception as e:
+        print(f"[VIDEO-SYNC] Trigger failed (web interface not running?): {e}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -715,6 +728,10 @@ def run(wav_path: str, dry_run: bool, test_only: bool, iface: str, gesture_path:
             print("[WARN] Audio child did not confirm start within 10s — "
                   "using local time as reference (gestures may lead audio by ~50-200ms)")
         playback_start_time = time.time()
+
+        if not dry_run:
+            threading.Thread(target=_fire_video_trigger, daemon=True).start()
+
         print(f"[SYNC] Audio streaming confirmed. Running gesture scheduler for {duration:.1f}s…")
 
         # Gesture scheduler runs in main process at 50 Hz.
