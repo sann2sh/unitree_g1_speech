@@ -7,25 +7,18 @@ Quickstart: https://github.com/google-gemini/cookbook/blob/main/quickstarts/Get_
 To install the dependencies for this script, run:
 
 ```
-pip install google-genai opencv-python pyaudio pillow mss
+pip install google-genai pyaudio
 ```
 """
 
 import os
 import asyncio
-import base64
-import io
 import traceback
 
-import cv2
 import pyaudio
-import PIL.Image
-
-import argparse
 
 from google import genai
 from google.genai import types
-from google.genai.types import Type
 
 FORMAT = pyaudio.paInt16
 CHANNELS = 1
@@ -34,8 +27,6 @@ RECEIVE_SAMPLE_RATE = 24000
 CHUNK_SIZE = 1024
 
 MODEL = "models/gemini-3.1-flash-live-preview"
-
-DEFAULT_MODE = "none"
 
 client = genai.Client(
     http_options={"api_version": "v1beta"},
@@ -54,7 +45,6 @@ CONFIG = types.LiveConnectConfig(
             )
         ]
     ),
-    media_resolution="MEDIA_RESOLUTION_MEDIUM",
     speech_config=types.SpeechConfig(
         voice_config=types.VoiceConfig(
             prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Sadachbia")
@@ -70,8 +60,7 @@ pya = pyaudio.PyAudio()
 
 
 class AudioLoop:
-    def __init__(self, video_mode=DEFAULT_MODE):
-        self.video_mode = video_mode
+    def __init__(self):
         self.is_playing = False
 
         self.audio_in_queue = None
@@ -97,67 +86,6 @@ class AudioLoop:
                 await self.session.send_client_content(
                     turns=types.Content(role="user", parts=[types.Part.from_text(text=text or ".")])
                 )
-
-    def _get_frame(self, cap):
-        # Read the frameq
-        ret, frame = cap.read()
-        # Check if the frame was read successfully
-        if not ret:
-            return None
-        # Fix: Convert BGR to RGB color space
-        # OpenCV captures in BGR but PIL expects RGB format
-        # This prevents the blue tint in the video feed
-        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        img = PIL.Image.fromarray(frame_rgb)  # Now using RGB frame
-        img.thumbnail([1024, 1024])
-        return {"video": img}
-
-    async def get_frames(self):
-        # This takes about a second, and will block the whole program
-        # causing the audio pipeline to overflow if you don't to_thread it.
-        cap = await asyncio.to_thread(
-            cv2.VideoCapture, 0
-        )  # 0 represents the default camera
-
-        while True:
-            frame = await asyncio.to_thread(self._get_frame, cap)
-            if frame is None:
-                break
-
-            await asyncio.sleep(1.0)
-
-            if self.out_queue is not None:
-                await self.out_queue.put(frame)
-
-        # Release the VideoCapture object
-        cap.release()
-
-    def _get_screen(self):
-        try:
-            import mss  # pytype: disable=import-error # pylint: disable=g-import-not-at-top
-        except ImportError as e:
-            raise ImportError("Please install mss package using 'pip install mss'") from e
-        sct = mss.mss()
-        monitor = sct.monitors[0]
-
-        i = sct.grab(monitor)
-
-        image_bytes = mss.tools.to_png(i.rgb, i.size)
-        img = PIL.Image.open(io.BytesIO(image_bytes))
-        img.thumbnail([1024, 1024])
-        return {"video": img}
-
-    async def get_screen(self):
-
-        while True:
-            frame = await asyncio.to_thread(self._get_screen)
-            if frame is None:
-                break
-
-            await asyncio.sleep(1.0)
-
-            if self.out_queue is not None:
-                await self.out_queue.put(frame)
 
     async def send_realtime(self):
         while True:
@@ -235,11 +163,6 @@ class AudioLoop:
                         send_text_task = tg.create_task(self.send_text())
                         tg.create_task(self.send_realtime())
                         tg.create_task(self.listen_audio())
-                        if self.video_mode == "camera":
-                            tg.create_task(self.get_frames())
-                        elif self.video_mode == "screen":
-                            tg.create_task(self.get_screen())
-
                         tg.create_task(self.receive_audio())
                         tg.create_task(self.play_audio())
 
@@ -253,11 +176,6 @@ class AudioLoop:
                         tasks.append(send_text_task)
                         tasks.append(asyncio.create_task(self.send_realtime()))
                         tasks.append(asyncio.create_task(self.listen_audio()))
-                        if self.video_mode == "camera":
-                            tasks.append(asyncio.create_task(self.get_frames()))
-                        elif self.video_mode == "screen":
-                            tasks.append(asyncio.create_task(self.get_screen()))
-
                         tasks.append(asyncio.create_task(self.receive_audio()))
                         tasks.append(asyncio.create_task(self.play_audio()))
 
@@ -279,16 +197,5 @@ class AudioLoop:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--mode",
-        type=str,
-        default=DEFAULT_MODE,
-        help="pixels to stream from",
-        choices=["camera", "screen", "none"],
-    )
-    args = parser.parse_args()
-    main = AudioLoop(video_mode=args.mode)
+    main = AudioLoop()
     asyncio.run(main.run())
-
-
