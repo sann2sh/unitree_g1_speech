@@ -16,6 +16,17 @@ import asyncio
 import traceback
 
 import pyaudio
+import audioop
+
+def find_device_index(p, name_substring, is_input=True):
+    for i in range(p.get_device_count()):
+        info = p.get_device_info_by_index(i)
+        if name_substring.lower() in info.get("name", "").lower():
+            if is_input and info.get("maxInputChannels", 0) > 0:
+                return i
+            if not is_input and info.get("maxOutputChannels", 0) > 0:
+                return i
+    return None
 
 from google import genai
 from google.genai import types
@@ -95,27 +106,43 @@ class AudioLoop:
                     await self.session.send_realtime_input(**msg)
 
     async def listen_audio(self):
-        mic_info = pya.get_default_input_device_info()
+        mic_idx = find_device_index(pya, "USB", is_input=True)
+        if mic_idx is None:
+            mic_idx = pya.get_default_input_device_info()["index"]
+            print(f"[MIC] DJI Mic not found, using default index: {mic_idx}")
+        else:
+            print(f"[MIC] DJI Mic found, using index: {mic_idx}")
+
+        MIC_TARGET_RATE = 48000
         self.audio_stream = await asyncio.to_thread(
             pya.open,
             format=FORMAT,
             channels=CHANNELS,
-            rate=SEND_SAMPLE_RATE,
+            rate=MIC_TARGET_RATE,
             input=True,
-            input_device_index=mic_info["index"],
+            input_device_index=mic_idx,
             frames_per_buffer=CHUNK_SIZE,
         )
         if __debug__:
             kwargs = {"exception_on_overflow": False}
         else:
             kwargs = {}
+            
+        state = None
         while True:
             data = await asyncio.to_thread(self.audio_stream.read, CHUNK_SIZE, **kwargs)
             if self.out_queue is not None:
                 # If audio is currently playing from the speakers, don't send mic input
                 # This prevents the mic from picking up the model's own voice and interrupting it
                 if self.is_playing:
+                    state = None # Reset state if interrupted
                     continue
+                
+                # Downsample 48kHz from mic to 16kHz for Gemini
+                data, state = audioop.ratecv(
+                    data, 2, CHANNELS, MIC_TARGET_RATE, SEND_SAMPLE_RATE, state
+                )
+                
                 await self.out_queue.put({"audio": {"data": data, "mime_type": f"audio/pcm;rate={SEND_SAMPLE_RATE}"}})
 
     async def receive_audio(self):
@@ -135,20 +162,37 @@ class AudioLoop:
                                     self.audio_in_queue.put_nowait(part.inline_data.data)
 
     async def play_audio(self):
+        spk_idx = find_device_index(pya, "JBL", is_input=False)
+        if spk_idx is None:
+            print(f"[SPEAKER] JBL Speaker not found, using default output.")
+        else:
+            print(f"[SPEAKER] JBL Speaker found, using index: {spk_idx}")
+
+        TARGET_RATE = 48000
         stream = await asyncio.to_thread(
             pya.open,
             format=FORMAT,
             channels=CHANNELS,
-            rate=RECEIVE_SAMPLE_RATE,
+            rate=TARGET_RATE,
             output=True,
+            output_device_index=spk_idx,
         )
+        
+        state = None
         while True:
             if self.audio_in_queue is not None:
                 bytestream = await self.audio_in_queue.get()
                 self.is_playing = True
+                
+                # Resample 24kHz to 48kHz for JBL
+                bytestream, state = audioop.ratecv(
+                    bytestream, 2, CHANNELS, RECEIVE_SAMPLE_RATE, TARGET_RATE, state
+                )
+                
                 await asyncio.to_thread(stream.write, bytestream)
                 if self.audio_in_queue.empty():
                     self.is_playing = False
+                    state = None
 
     async def run(self):
         try:
