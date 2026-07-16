@@ -81,11 +81,13 @@ export function setupControls() {
     ['btn-stand',         () => sendCmd('stand')],
     ['btn-sit',           () => sendCmd('sit')],
     ['btn-balance',       () => sendCmd('balance_stand')],
-    ['btn-hello',         () => sendCmd('hello')],
-    ['btn-wave-right',    () => sendCmd('wave', { hand: 'right' })],
-    ['btn-wave-left',     () => sendCmd('wave', { hand: 'left' })],
-    ['btn-dance',         () => sendCmd('dance')],
-    ['btn-jump',          () => sendCmd('jump')],
+    ['btn-clap',          () => sendCmd('arm_action', { action: 'clap' })],
+    ['btn-high-five',     () => sendCmd('arm_action', { action: 'high five' })],
+    ['btn-heart',         () => sendCmd('arm_action', { action: 'heart' })],
+    ['btn-face-wave',     () => sendCmd('arm_action', { action: 'face wave' })],
+    ['btn-shake-hand',    () => sendCmd('arm_action', { action: 'shake hand' })],
+    ['btn-reject',        () => sendCmd('arm_action', { action: 'reject' })],
+    ['btn-hands-up',      () => sendCmd('arm_action', { action: 'hands up' })],
     ['btn-stop',          () => sendCmd('stop')]
   ];
 

@@ -36,39 +36,19 @@ async def cmd_balance_stand():
     await broadcast({"type": "cmd_ack", "cmd": "balance_stand", "result": result})
     return result
 
-@router.post("/hello")
+@router.post("/arm_action")
 @requires_armed
-async def cmd_hello():
-    result = await robot.cmd_hello()
-    await broadcast({"type": "cmd_ack", "cmd": "hello", "result": result})
-    return result
-
-@router.post("/wave")
-@requires_armed
-async def cmd_wave(request: Request):
-    """Wave hand. Body: { "hand": "left" | "right" }"""
+async def cmd_arm_action(request: Request):
+    """Execute a predefined G1 arm action. Body: { "action": "action name" }"""
     try:
         body = await request.json()
-        hand = str(body.get("hand", "right"))
-        if hand not in ("left", "right"):
-            hand = "right"
+        action_name = str(body.get("action", ""))
     except Exception:
-        hand = "right"
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
 
-    result = await robot.cmd_wave_hand(hand)
-    await broadcast({"type": "cmd_ack", "cmd": "wave", "result": result})
-    return result
+    if not action_name:
+        raise HTTPException(status_code=400, detail="Missing 'action' field")
 
-@router.post("/dance")
-@requires_armed
-async def cmd_dance():
-    result = await robot.cmd_dance()
-    await broadcast({"type": "cmd_ack", "cmd": "dance", "result": result})
-    return result
-
-@router.post("/jump")
-@requires_armed
-async def cmd_jump():
-    result = await robot.cmd_jump()
-    await broadcast({"type": "cmd_ack", "cmd": "jump", "result": result})
+    result = await robot.cmd_arm_action(action_name)
+    await broadcast({"type": "cmd_ack", "cmd": "arm_action", "action": action_name, "result": result})
     return result

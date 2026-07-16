@@ -28,10 +28,11 @@ from typing import Optional, Dict, Any
 # Unitree SDK2 Python high-level imports (installed separately via SDK)
 # ---------------------------------------------------------------------------
 try:
-    from unitree_sdk2py.core.channel import ChannelFactory, ChannelSubscriber, ChannelPublisher
+    from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber, ChannelPublisher
     from unitree_sdk2py.idl.unitree_go.msg.dds_ import SportModeState_
     from unitree_sdk2py.idl.unitree_go.msg.dds_ import WirelessController_
-    from unitree_sdk2py.go2.sport.sport_client import SportClient
+    from unitree_sdk2py.g1.loco.g1_loco_client import LocoClient
+    from unitree_sdk2py.g1.arm.g1_arm_action_client import G1ArmActionClient, action_map
     SDK_AVAILABLE = True
 except ImportError:
     SDK_AVAILABLE = False
@@ -120,10 +121,14 @@ class RobotManager:
 
     def _init_sdk(self) -> None:
         """Blocking SDK setup (runs in executor)."""
-        ChannelFactory.Instance().Init(0, self.network_interface)
-        self._sport_client = SportClient()
+        ChannelFactoryInitialize(0, self.network_interface)
+        self._sport_client = LocoClient()
         self._sport_client.SetTimeout(3.0)
         self._sport_client.Init()
+
+        self._arm_client = G1ArmActionClient()
+        self._arm_client.SetTimeout(3.0)
+        self._arm_client.Init()
 
     async def shutdown(self) -> None:
         """Cancel background tasks and issue a final safe-stand command."""
@@ -183,10 +188,9 @@ class RobotManager:
             log.debug("Zero-velocity Move failed: %s", exc)
 
         try:
-            # Ensure robot is in balanced standing posture
-            self._sport_client.RecoveryStand()
+            self._sport_client.Start()
         except Exception as exc:
-            log.debug("RecoveryStand failed (may be benign): %s", exc)
+            log.debug("Start failed (may be benign): %s", exc)
 
     # ------------------------------------------------------------------
     # Telemetry background loops
@@ -288,7 +292,7 @@ class RobotManager:
         try:
             if self._sdk_mode == "sdk" and self._sport_client:
                 await self._loop.run_in_executor(
-                    None, self._sport_client.RecoveryStand
+                    None, self._sport_client.Start
                 )
             log.info("CMD: Stand")
             return {"ok": True, "cmd": "stand"}
@@ -327,60 +331,22 @@ class RobotManager:
             await self._safe_stand()
             return {"ok": False, "error": str(exc)}
 
-    async def cmd_hello(self) -> dict:
-        """Wave / Hello gesture."""
+    async def cmd_arm_action(self, action_name: str) -> dict:
+        """Execute a predefined G1 arm action."""
         try:
-            if self._sdk_mode == "sdk" and self._sport_client:
-                await self._loop.run_in_executor(
-                    None, lambda: self._sport_client.Hello()
-                )
-            log.info("CMD: Hello gesture")
-            return {"ok": True, "cmd": "hello"}
+            if self._sdk_mode == "sdk" and hasattr(self, '_arm_client') and self._arm_client:
+                action_id = action_map.get(action_name)
+                if action_id is not None:
+                    await self._loop.run_in_executor(
+                        None, lambda: self._arm_client.ExecuteAction(action_id)
+                    )
+                else:
+                    log.warning("Unknown arm action: %s", action_name)
+                    return {"ok": False, "error": f"Unknown action: {action_name}"}
+            log.info("CMD: Arm Action = %s", action_name)
+            return {"ok": True, "cmd": "arm_action", "action": action_name}
         except Exception as exc:
-            log.error("cmd_hello error: %s – triggering safe stand.", exc)
-            await self._safe_stand()
-            return {"ok": False, "error": str(exc)}
-
-    async def cmd_wave_hand(self, hand: str = "right") -> dict:
-        """Wave specified hand (high-level gesture command)."""
-        try:
-            if self._sdk_mode == "sdk" and self._sport_client:
-                # Map to SDK gesture index if available
-                await self._loop.run_in_executor(
-                    None, lambda: self._sport_client.Hello()
-                )
-            log.info("CMD: Wave hand=%s", hand)
-            return {"ok": True, "cmd": "wave_hand", "hand": hand}
-        except Exception as exc:
-            log.error("cmd_wave_hand error: %s – triggering safe stand.", exc)
-            await self._safe_stand()
-            return {"ok": False, "error": str(exc)}
-
-    async def cmd_dance(self) -> dict:
-        """Trigger a built-in dance routine."""
-        try:
-            if self._sdk_mode == "sdk" and self._sport_client:
-                await self._loop.run_in_executor(
-                    None, lambda: self._sport_client.Dance1()
-                )
-            log.info("CMD: Dance")
-            return {"ok": True, "cmd": "dance"}
-        except Exception as exc:
-            log.error("cmd_dance error: %s – triggering safe stand.", exc)
-            await self._safe_stand()
-            return {"ok": False, "error": str(exc)}
-
-    async def cmd_jump(self) -> dict:
-        """Trigger a jump (sport mode)."""
-        try:
-            if self._sdk_mode == "sdk" and self._sport_client:
-                await self._loop.run_in_executor(
-                    None, lambda: self._sport_client.Jump(0.1)
-                )
-            log.info("CMD: Jump")
-            return {"ok": True, "cmd": "jump"}
-        except Exception as exc:
-            log.error("cmd_jump error: %s – triggering safe stand.", exc)
+            log.error("cmd_arm_action error: %s – triggering safe stand.", exc)
             await self._safe_stand()
             return {"ok": False, "error": str(exc)}
 
@@ -389,7 +355,7 @@ class RobotManager:
         try:
             if self._sdk_mode == "sdk" and self._sport_client:
                 await self._loop.run_in_executor(
-                    None, self._sport_client.BalanceStand
+                    None, lambda: self._sport_client.BalanceStand(0)
                 )
             log.info("CMD: BalanceStand")
             return {"ok": True, "cmd": "balance_stand"}
