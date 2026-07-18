@@ -66,6 +66,75 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 12px;
     }
+    
+    /* Premium UI Buttons */
+    .btn {
+        border: none;
+        border-radius: 6px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        padding: 8px 16px;
+        color: white;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+    }
+    .btn:hover:not(:disabled) {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+    }
+    .btn:active:not(:disabled) {
+        transform: translateY(0);
+    }
+    .btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+    .btn-primary { background: linear-gradient(135deg, #3B82F6, #2563EB); }
+    .btn-success { background: linear-gradient(135deg, #10B981, #059669); }
+    .btn-warning { background: linear-gradient(135deg, #F59E0B, #D97706); }
+    .btn-secondary { background: linear-gradient(135deg, #4B5563, #374151); }
+    
+    .script-controls {
+        padding: 16px 24px;
+        background: #111827;
+        border-top: 1px solid #374151;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        width: 100%;
+        box-sizing: border-box;
+    }
+    .setup-screen {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        flex-grow: 1;
+        background: #1F2937;
+        padding: 40px;
+    }
+    .setup-card {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        align-items: center;
+        background: #374151;
+        padding: 32px;
+        border-radius: 12px;
+        box-shadow: 0 8px 16px rgba(0,0,0,0.2);
+    }
+    .setup-label {
+        color: #D1D5DB;
+        font-size: 15px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        font-weight: 500;
+    }
   </style>
 </head>
 
@@ -113,7 +182,6 @@
         <div class="page-title">Video Player</div>
       </div>
       <div class="top-bar-right">
-        <input type="file" accept="video/*" id="video-file-input" />
         <div class="conn-badge disconnected" id="conn-badge">
           <span class="dot" id="conn-dot"></span>
           <span id="conn-text">Disconnected</span>
@@ -123,11 +191,48 @@
 
     <!-- PAGE CONTENT -->
     <main class="page-content" id="page-content">
-      <div class="video-container" id="video-container">
-        <div class="video-placeholder" id="video-placeholder">
-          Select a video file above.<br>It will start automatically when the robot begins speaking.
+    
+      <div id="setup-screen" class="setup-screen">
+        <h2 style="color:white; font-size:28px; margin-bottom:8px; font-weight:700;">Synchronize Video</h2>
+        <p style="color:#9CA3AF; margin-bottom:32px;">Select a video file to pair with the robot's speech and gestures.</p>
+        
+        <div class="setup-card">
+            <label class="setup-label">
+                Upload Local File
+                <input type="file" accept="video/*" id="video-file-input" style="color:white; background:#1F2937; padding:12px; border-radius:6px; border:1px solid #4B5563;" />
+            </label>
+            <span style="color:#9CA3AF; font-weight:bold;">OR</span>
+            <label class="setup-label">
+                Load Network URL
+                <div style="display:flex; gap:8px;">
+                    <input type="text" id="video-url-input" placeholder="/static/video.mp4" style="background:#1F2937; color:white; border:1px solid #4B5563; padding:12px; border-radius:6px; min-width:250px;" />
+                    <button id="load-url-btn" class="btn btn-primary" style="padding:12px 24px;">Load URL</button>
+                </div>
+            </label>
         </div>
-        <video id="sync-video" muted playsinline style="display:none;"></video>
+        <div id="video-placeholder" class="video-placeholder" style="display:none; margin-top:24px;"></div>
+      </div>
+
+      <div class="video-container" id="video-container" style="display:none; flex-direction:column;">
+        <div id="video-wrapper" style="flex-grow:1; display:flex; justify-content:center; align-items:center; background:#000; position:relative; width:100%;">
+            <video id="sync-video" muted playsinline style="display:none;"></video>
+        </div>
+        
+        <div id="script-controls" class="script-controls" style="display:none;">
+          <button id="btn-start" class="btn btn-success" style="font-size:18px; padding:12px 32px; box-shadow:0 0 15px rgba(16, 185, 129, 0.4);">▶ Start Script & Video</button>
+          
+          <div id="playback-controls" style="display:none; gap:12px; align-items:center; width:100%; justify-content:center;">
+            <div style="flex:1;"></div> <!-- spacer -->
+            <button id="btn-rw" class="btn btn-secondary">⏪ -5s</button>
+            <button id="btn-play" class="btn btn-primary" style="padding:10px 32px; font-size:16px;">▶ Play</button>
+            <button id="btn-pause" class="btn btn-warning" style="padding:10px 32px; font-size:16px;">⏸ Pause</button>
+            <button id="btn-ff" class="btn btn-secondary">+5s ⏩</button>
+            <div style="flex:1; display:flex; justify-content:flex-end; gap:8px;">
+                <button id="btn-terminate" class="btn" style="background: linear-gradient(135deg, #EF4444, #DC2626);">⏹ Terminate</button>
+                <button id="btn-fullscreen" class="btn btn-secondary">⛶ Full Screen</button>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="video-status-bar">
         <div>
@@ -164,17 +269,179 @@
   const video = document.getElementById('sync-video');
   const placeholder = document.getElementById('video-placeholder');
   const fileInput = document.getElementById('video-file-input');
+  const urlInput = document.getElementById('video-url-input');
+  const loadUrlBtn = document.getElementById('load-url-btn');
   const fileNameDisplay = document.getElementById('video-file-name');
+  const scriptControls = document.getElementById('script-controls');
+  const setupScreen = document.getElementById('setup-screen');
+  const videoContainer = document.getElementById('video-container');
+
+  function transitionToVideo() {
+    setupScreen.style.display = 'none';
+    videoContainer.style.display = 'flex';
+  }
+
+  function showStartButton() {
+    transitionToVideo();
+    scriptControls.style.display = 'flex';
+    document.getElementById('btn-start').style.display = 'block';
+    document.getElementById('playback-controls').style.display = 'none';
+  }
+
+  loadUrlBtn.addEventListener('click', () => {
+    const url = urlInput.value.trim();
+    if (!url) return;
+    
+    video.src = url;
+    video.load();
+    video.style.display = 'block';
+    
+    placeholder.style.display = 'block';
+    placeholder.innerHTML = "Loading video URL...<br>URL: " + url;
+    fileNameDisplay.textContent = url.split('/').pop();
+    showStartButton();
+  });
 
   fileInput.addEventListener('change', () => {
-    const file = fileInput.files[0];
+    let file = fileInput.files[0];
     if (!file) return;
+    
+    // Directly use the File object (which is a pointer to the local disk, keeping it 100% client-side)
     video.src = URL.createObjectURL(file);
+    video.load();
     video.style.display = 'block';
-    placeholder.style.display = 'none';
+    
+    placeholder.style.display = 'block';
+    placeholder.innerHTML = "Loading LOCAL video file...<br>Name: " + file.name + "<br>Type: " + file.type;
+    transitionToVideo();
+
+    video.onloadedmetadata = () => {
+        placeholder.innerHTML += "<br><span style='color:#10B981'>Local metadata loaded successfully!</span> Ready to play.";
+        video.pause();
+        video.currentTime = 0;
+        fileNameDisplay.textContent = file.name;
+        showStartButton();
+    };
+
+    video.onerror = (e) => {
+        let errStr = "Unknown error";
+        if (video.error) {
+            switch(video.error.code) {
+                case 1: errStr = "MEDIA_ERR_ABORTED"; break;
+                case 2: errStr = "MEDIA_ERR_NETWORK"; break;
+                case 3: errStr = "MEDIA_ERR_DECODE"; break;
+                case 4: errStr = "MEDIA_ERR_SRC_NOT_SUPPORTED"; break;
+            }
+            errStr += " (" + video.error.message + ")";
+        }
+        placeholder.innerHTML += "<br><span style='color:#EF4444'>Browser rejected local file: " + errStr + "</span><br><span style='font-size:11px;color:#9CA3AF'>Try renaming the file to something without spaces, or use a different browser.</span>";
+    };
+  });
+
+  // ── Custom Playback Controls ──────────────────────────────────────────────
+  const btnStart = document.getElementById('btn-start');
+  const btnPlay = document.getElementById('btn-play');
+  const btnPause = document.getElementById('btn-pause');
+  const btnFf = document.getElementById('btn-ff');
+  const btnRw = document.getElementById('btn-rw');
+  const btnTerminate = document.getElementById('btn-terminate');
+  const btnFullscreen = document.getElementById('btn-fullscreen');
+  const playbackControls = document.getElementById('playback-controls');
+
+  btnFullscreen.addEventListener('click', () => {
+    // Put the entire container in fullscreen so our custom controls remain visible
+    // and the browser doesn't force native controls onto the bare <video> element.
+    if (videoContainer.requestFullscreen) {
+      videoContainer.requestFullscreen();
+    } else if (videoContainer.webkitRequestFullscreen) { /* Safari */
+      videoContainer.webkitRequestFullscreen();
+    } else if (videoContainer.msRequestFullscreen) { /* IE11 */
+      videoContainer.msRequestFullscreen();
+    }
+  });
+
+  async function sendScriptCmd(cmd) {
+    try {
+      await fetch('/api/script/command', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({command: cmd})
+      });
+    } catch(e) {
+      console.error("Failed to send command:", e);
+    }
+  }
+
+  btnStart.addEventListener('click', async () => {
+    btnStart.textContent = "Starting...";
+    btnStart.disabled = true;
+    try {
+      let res = await fetch('/api/script/start', {method: 'POST'});
+      let data = await res.json();
+      if (data.error) {
+        alert("Failed to start script: " + data.error);
+        btnStart.textContent = "▶ Start Script & Video";
+        btnStart.disabled = false;
+      } else {
+        btnStart.style.display = 'none';
+        playbackControls.style.display = 'flex';
+      }
+    } catch(e) {
+      alert("API Error: " + e.message);
+      btnStart.textContent = "▶ Start Script & Video";
+      btnStart.disabled = false;
+    }
+  });
+
+  btnPlay.addEventListener('click', () => {
+    video.play().catch(e => console.error(e));
+    sendScriptCmd('play');
+  });
+
+  btnPause.addEventListener('click', () => {
     video.pause();
-    video.currentTime = 0;
-    fileNameDisplay.textContent = file.name;
+    sendScriptCmd('pause');
+  });
+
+  btnFf.addEventListener('click', () => {
+    video.currentTime += 5;
+    sendScriptCmd('ff 5');
+  });
+
+  btnRw.addEventListener('click', () => {
+    video.currentTime -= 5;
+    sendScriptCmd('rw 5');
+  });
+
+  btnTerminate.addEventListener('click', async () => {
+    // 1. Pause video and exit full screen if active
+    video.pause();
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    }
+    
+    // 2. Tell backend to kill the python process
+    try {
+      await fetch('/api/script/terminate', { method: 'POST' });
+    } catch(e) {
+      console.error(e);
+    }
+    
+    // 3. Reset UI to setup state
+    videoContainer.style.display = 'none';
+    setupScreen.style.display = 'flex';
+    scriptControls.style.display = 'none';
+    
+    // 4. Reset Start button
+    btnStart.textContent = "▶ Start Script & Video";
+    btnStart.disabled = false;
+    btnStart.style.display = 'block';
+    playbackControls.style.display = 'none';
+    
+    // 5. Clear video source
+    video.src = "";
+    video.load();
+    fileNameDisplay.textContent = "No file selected";
   });
 
   // ── WebSocket connection ───────────────────────────────────────────
@@ -212,9 +479,19 @@
       } catch {
         return;
       }
-      if (msg.type === 'play' && video.src) {
+      if (msg.type === 'play') {
+        if (!video.src || video.src === window.location.href) {
+          alert('Play signal received, but no valid video file is loaded.');
+          return;
+        }
         video.currentTime = 0;
-        video.play().catch((e) => console.error('Video play() failed:', e));
+        let playPromise = video.play();
+        if (playPromise !== undefined) {
+          playPromise.catch(e => {
+            console.error('Video play() failed:', e);
+            alert('Video playback failed: ' + e.message + '\n\nTry manually clicking play on the video controls.');
+          });
+        }
       }
     });
 

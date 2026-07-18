@@ -64,7 +64,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
-        "img-src 'self' data:; "
+        "img-src 'self' data: blob:; "
+        "media-src 'self' blob:; "
         "connect-src 'self' ws: wss:; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
@@ -82,7 +83,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
-    _PUBLIC = ("/login", "/auth/", "/static/", "/favicon", "/api/video/trigger")
+    _PUBLIC = ("/login", "/auth/", "/static/", "/favicon", "/api/video/trigger", "/api/script/start", "/api/script/command", "/api/script/terminate")
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path

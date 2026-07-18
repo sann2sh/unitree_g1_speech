@@ -13,7 +13,7 @@ websockets==12.0
 jinja2==3.1.4
 python-multipart==0.0.9
 
-# ── Async HTTP (optipython -m pip install -r old_requirements.txtonal: for inter-service calls or health checks) ────────
+# ── Async HTTP (optional: for inter-service calls or health checks) ────────
 httpx==0.27.0
 
 # ── Unitree SDK2 Python ────────────────────────────────────────────────────

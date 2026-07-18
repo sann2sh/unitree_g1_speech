@@ -16,13 +16,21 @@ Kept fully separate from routers/websocket.py's /ws:
 """
 
 import logging
+import subprocess
+import os
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
 
 from auth import validate_session, SESSION_COOKIE
 from core.state import video_ws_clients, broadcast_video
 
 log = logging.getLogger("routers.video")
 router = APIRouter()
+
+active_script = None
+
+class CommandReq(BaseModel):
+    command: str
 
 
 @router.websocket("/ws/video")
@@ -56,3 +64,63 @@ async def video_trigger():
     await broadcast_video({"type": "play"})
     log.info("Video trigger broadcast to %d client(s).", len(video_ws_clients))
     return {"ok": True, "clients": len(video_ws_clients)}
+
+@router.post("/api/script/start")
+async def start_script():
+    """Spawns the MuJoCo sync script in the background."""
+    global active_script
+    if active_script and active_script.poll() is None:
+        return {"error": "Script is already running."}
+        
+    cwd = "/home/<user>/unitree_sdk2_python/example/g1/low_level"
+    cmd = ["python", "g1_speech_sync_recorded_mujoco.py", "robot_audio/new.wav"]
+    
+    try:
+        active_script = subprocess.Popen(
+            cmd, 
+            cwd=cwd, 
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL, 
+            text=True
+        )
+        log.info("Started sync script subprocess (PID %d).", active_script.pid)
+        return {"ok": True, "pid": active_script.pid}
+    except Exception as e:
+        log.error("Failed to start script: %s", e)
+        return {"error": str(e)}
+
+@router.post("/api/script/command")
+async def send_command(req: CommandReq):
+    """Sends a terminal command (e.g., 'pause', 'play', 'ff 5') to the running script."""
+    global active_script
+    if not active_script or active_script.poll() is not None:
+        return {"error": "Script is not running."}
+        
+    try:
+        active_script.stdin.write(req.command + "\n")
+        active_script.stdin.flush()
+        log.info("Sent command to script: %s", req.command)
+        return {"ok": True, "command": req.command}
+    except Exception as e:
+        log.error("Failed to send command: %s", e)
+        return {"error": str(e)}
+
+@router.post("/api/script/terminate")
+async def terminate_script():
+    """Forcefully terminates the running script."""
+    global active_script
+    if not active_script or active_script.poll() is not None:
+        return {"ok": True, "msg": "Script was not running."}
+        
+    try:
+        active_script.terminate()
+        active_script.wait(timeout=2)
+        log.info("Terminated sync script subprocess.")
+        return {"ok": True}
+    except Exception as e:
+        try:
+            active_script.kill()
+        except:
+            pass
+        log.error("Failed to terminate script: %s", e)
+        return {"error": str(e)}
