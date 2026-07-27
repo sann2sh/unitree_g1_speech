@@ -171,6 +171,19 @@
             </div>
           </div>
 
+          <!-- Speaker Volume Control Card -->
+          <div class="card">
+            <div class="card-header" style="margin-bottom: 12px;">
+              <span class="card-title">Speaker Volume</span>
+              <span class="card-icon">🔊</span>
+            </div>
+            <div class="volume-control-container" style="display: flex; align-items: center; gap: 12px;">
+              <span>🔉</span>
+              <input type="range" id="volume-slider" min="0" max="100" value="80" style="flex-grow: 1; cursor: pointer;">
+              <span id="volume-display" style="min-width: 40px; text-align: right;">80%</span>
+            </div>
+          </div>
+
         </div><!-- /RIGHT COLUMN -->
 
       </div><!-- /dashboard-grid -->

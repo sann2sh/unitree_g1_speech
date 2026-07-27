@@ -104,4 +104,33 @@ export function setupControls() {
         if (!state.estopActive) handleEstop();
     }
   });
+
+  // Volume Slider
+  const elVolumeSlider = $('volume-slider');
+  const elVolumeDisplay = $('volume-display');
+
+  if (elVolumeSlider) {
+      elVolumeSlider.addEventListener('input', (e) => {
+          if (elVolumeDisplay) elVolumeDisplay.textContent = `${e.target.value}%`;
+      });
+      elVolumeSlider.addEventListener('change', (e) => {
+          fetch('/api/volume', {
+              method: 'POST',
+              headers: {
+                  'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({ volume: e.target.value })
+          }).then(r => r.json()).then(data => {
+              if (data.ok) {
+                  logTerminal(`Adjusted volume to ${data.volume}%`, 'ok');
+              } else {
+                  logTerminal('Failed to set volume', 'err');
+              }
+          }).catch(err => {
+              console.error("Volume set error", err);
+              logTerminal('Failed to set volume', 'err');
+          });
+      });
+  }
 }
+

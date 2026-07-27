@@ -1,4 +1,7 @@
 import logging
+import asyncio
+import subprocess
+import traceback
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import HTMLResponse
 
@@ -104,3 +107,23 @@ async def api_estop_reset():
     log.info("E-Stop reset. Interface remains LOCKED.")
     await broadcast({"type": "estop", "active": False, "message": "E-Stop cleared. Re-arm to continue."})
     return {"ok": True, "estop_active": False, "state": "LOCKED"}
+
+@router.post("/api/volume")
+async def api_volume(request: Request):
+    """Adjust the volume of the connected JBL Flip 7 speaker."""
+    try:
+        body = await request.json()
+        volume = body.get("volume")
+        if volume is not None:
+            web_volume = max(0, min(100, int(volume)))
+            actual_volume = 60 + int((web_volume / 100.0) * 40.0)
+            cmd = f"pactl set-sink-volume \"$(pactl list sinks short | awk '/Harman_JBL_Flip_7/ {{print $2; exit}}')\" {actual_volume}%"
+            await asyncio.to_thread(subprocess.run, cmd, shell=True, check=True)
+            log.info(f"Adjusted hardware volume to {actual_volume}% (from web slider: {web_volume}%)")
+            return {"ok": True, "volume": web_volume}
+        else:
+            raise HTTPException(status_code=400, detail="Missing volume")
+    except Exception as e:
+        traceback.print_exc()
+        log.error(f"Failed to set volume: {e}")
+        raise HTTPException(status_code=500, detail="Failed to set volume")
