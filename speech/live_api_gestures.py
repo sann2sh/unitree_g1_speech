@@ -92,55 +92,49 @@ MODEL_TOOLS = types.Tool(
     ]
 )
 
-CONFIG = types.LiveConnectConfig(
-    response_modalities=[
-        "AUDIO",
-    ],
-    system_instruction=types.Content(
-        parts=[
-            types.Part.from_text(
-                text=(
-                    "You are a friendly Unitree G1 robot deployed as a traffic cop in the field in Nepal. "
-                    "You are tasked with helping people with traffic-related problems and guiding "
-                    "them on their ways if needed. Speak in Nepali "
-                    "unless spoken to in other languages, in which case you will respond in the same "
-                    "language.\n\n"
-                    "You have a perform_gesture tool that moves your physical arms. Use it naturally "
-                    "to make the conversation feel alive: if someone says hello, do a greeting gesture "
-                    "like 'high wave' or 'face wave'. If greeting or thanking, offer a 'shake hand' or 'high five'. "
-                    "Use 'hands up' or 'right hand up' to stop traffic, 'reject' to refuse a request or wave a vehicle away, "
-                    "and 'clap' or 'heart' for positive interactions. Available gestures include: "
-                    "release arm, shake hand, high five, hug, high wave, clap, face wave, left kiss, heart, "
-                    "right heart, hands up, x-ray, right hand up, reject, right kiss, two-hand kiss.\n"
-                    "If you are asked to perform a gesture and it is available, you must perform it.\n"
-                    "Always call 'release arm' a couple seconds after a held gesture (like 'hands up', 'reject', "
-                    "'shake hand', 'high five', 'hug', 'heart', 'right heart', 'x-ray', 'right hand up') "
-                    "so your arms return to a neutral resting pose.\n"
-                    "You also have a set_volume tool. If someone asks you to speak louder, speak softer, "
-                    "or adjust your volume to a specific percentage, use this tool to change your speaker volume (60 to 100).\n"
-                    "Finally, you must include a short, random traffic rule at the very end of every single sentence you speak. "
-                    "Make sure the traffic rule is brief and do not repeat the same rule twice."
-                )
+def create_config(profile_path):
+    instruction_path = os.path.join(profile_path, "instruction.md")
+    knowledge_path = os.path.join(profile_path, "knowledge.md")
+    
+    instruction_text = "You are a Unitree G1 robot."
+    knowledge_text = ""
+    
+    if os.path.exists(instruction_path):
+        with open(instruction_path, "r") as f:
+            instruction_text = f.read()
+    else:
+        print(f"[WARNING] Instruction file not found at {instruction_path}")
+        
+    if os.path.exists(knowledge_path):
+        with open(knowledge_path, "r") as f:
+            knowledge_text = f.read()
+            
+    full_prompt = instruction_text
+    if knowledge_text:
+        full_prompt += f"\n\nHere is all the specific knowledge you have about this event/organization. Base your answers strictly on this:\n{knowledge_text}"
+    
+    return types.LiveConnectConfig(
+        response_modalities=["AUDIO"],
+        system_instruction=types.Content(
+            parts=[types.Part.from_text(text=full_prompt)]
+        ),
+        speech_config=types.SpeechConfig(
+            voice_config=types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Sadachbia")
             )
-        ]
-    ),
-    speech_config=types.SpeechConfig(
-        voice_config=types.VoiceConfig(
-            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Sadachbia")
-        )
-    ),
-    context_window_compression=types.ContextWindowCompressionConfig(
-        trigger_tokens=104857,
-        sliding_window=types.SlidingWindow(target_tokens=52428),
-    ),
-    tools=[MODEL_TOOLS],
-)
+        ),
+        context_window_compression=types.ContextWindowCompressionConfig(
+            trigger_tokens=104857,
+            sliding_window=types.SlidingWindow(target_tokens=52428),
+        ),
+        tools=[MODEL_TOOLS],
+    )
 
 pya = pyaudio.PyAudio()
 
 
 class AudioLoop:
-    def __init__(self, arm_client):
+    def __init__(self, arm_client, config):
         self.is_playing = False
 
         self.audio_in_queue = None
@@ -148,6 +142,7 @@ class AudioLoop:
 
         self.session = None
         self.arm_client = arm_client
+        self.config = config
 
         self.send_text_task = None
         self.receive_audio_task = None
@@ -334,7 +329,7 @@ class AudioLoop:
 
     async def run(self):
         try:
-            async with client.aio.live.connect(model=MODEL, config=CONFIG) as session:
+            async with client.aio.live.connect(model=MODEL, config=self.config) as session:
                 self.session = session
 
                 self.audio_in_queue = asyncio.Queue()
@@ -381,6 +376,7 @@ class AudioLoop:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("net", type=str, help="network interface to connect to the G1 (e.g. eth0)")
+    parser.add_argument("--profile", type=str, default="profiles/default", help="Path to the personality profile directory")
     args = parser.parse_args()
 
     print("WARNING: Please ensure there are no obstacles around the robot before running this script.")
@@ -392,5 +388,6 @@ if __name__ == "__main__":
     arm_client.SetTimeout(10.0)
     arm_client.Init()
 
-    main = AudioLoop(arm_client=arm_client)
+    config = create_config(args.profile)
+    main = AudioLoop(arm_client=arm_client, config=config)
     asyncio.run(main.run())

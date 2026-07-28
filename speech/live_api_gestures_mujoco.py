@@ -96,37 +96,43 @@ GESTURE_TOOL = types.Tool(
     ]
 )
 
-CONFIG = types.LiveConnectConfig(
-    response_modalities=["AUDIO"],
-    system_instruction=types.Content(
-        parts=[
-            types.Part.from_text(
-                text=(
-                    "You are a Unitree G1 robot deployed as a traffic cop in the field in Nepal. "
-                    "You are tasked with helping people with traffic-related problems and guiding "
-                    "them on their ways if needed."
-                    "unless spoken to in other languages, in which case you will respond in the same "
-                    "language.\n\n"
-                    "You have a perform_gesture tool that moves your physical arms. Use it naturally "
-                    "and occasionally, not on every sentence: call 'handsbothup' or 'handsbothup_strong' to stop traffic or emphasize a point, "
-                    "'wave_right_up' to greet someone, and 'bothforward' to present something. "
-                    "Always call 'neutral' a couple seconds after a held gesture like 'handsbothup' "
-                    "so your arms return to a resting pose."
-                )
+def create_config(profile_path):
+    instruction_path = os.path.join(profile_path, "instruction.md")
+    knowledge_path = os.path.join(profile_path, "knowledge.md")
+    
+    instruction_text = "You are a Unitree G1 robot."
+    knowledge_text = ""
+    
+    if os.path.exists(instruction_path):
+        with open(instruction_path, "r") as f:
+            instruction_text = f.read()
+    else:
+        print(f"[WARNING] Instruction file not found at {instruction_path}")
+        
+    if os.path.exists(knowledge_path):
+        with open(knowledge_path, "r") as f:
+            knowledge_text = f.read()
+            
+    full_prompt = instruction_text
+    if knowledge_text:
+        full_prompt += f"\n\nHere is all the specific knowledge you have about this event/organization. Base your answers strictly on this:\n{knowledge_text}"
+    
+    return types.LiveConnectConfig(
+        response_modalities=["AUDIO"],
+        system_instruction=types.Content(
+            parts=[types.Part.from_text(text=full_prompt)]
+        ),
+        speech_config=types.SpeechConfig(
+            voice_config=types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Sadachbia")
             )
-        ]
-    ),
-    speech_config=types.SpeechConfig(
-        voice_config=types.VoiceConfig(
-            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Sadachbia")
-        )
-    ),
-    context_window_compression=types.ContextWindowCompressionConfig(
-        trigger_tokens=104857,
-        sliding_window=types.SlidingWindow(target_tokens=52428),
-    ),
-    tools=[GESTURE_TOOL],
-)
+        ),
+        context_window_compression=types.ContextWindowCompressionConfig(
+            trigger_tokens=104857,
+            sliding_window=types.SlidingWindow(target_tokens=52428),
+        ),
+        tools=[GESTURE_TOOL],
+    )
 
 pya = pyaudio.PyAudio()
 
@@ -193,12 +199,13 @@ class ArmController:
 
 # ── Audio and API Event Loop ──────────────────────────────────────────────────
 class AudioLoop:
-    def __init__(self, arm_controller):
+    def __init__(self, arm_controller, config):
         self.is_playing = False
         self.audio_in_queue = None
         self.out_queue = None
         self.session = None
         self.arm_controller = arm_controller
+        self.config = config
         self.audio_stream = None
 
     async def send_text(self):
@@ -307,7 +314,7 @@ class AudioLoop:
         global should_exit
         try:
             print("[GEMINI] Connecting to Live API session...")
-            async with client.aio.live.connect(model=MODEL, config=CONFIG) as session:
+            async with client.aio.live.connect(model=MODEL, config=self.config) as session:
                 self.session = session
                 print("[GEMINI] Connected! Start speaking or typing below.")
 
@@ -388,7 +395,7 @@ def mujoco_thread_entry(arm, model, data):
         should_exit = True
 
 
-def main():
+def main(profile_path):
     global should_exit
     if not os.environ.get("GEMINI_API_KEY"):
         print("[ERROR] GEMINI_API_KEY environment variable is not set.")
@@ -413,7 +420,8 @@ def main():
     sim_thread.start()
 
     # Start Gemini Live API audio loop in the main thread's asyncio event loop
-    audio_loop = AudioLoop(arm_controller)
+    config = create_config(profile_path)
+    audio_loop = AudioLoop(arm_controller, config)
     try:
         asyncio.run(audio_loop.run())
     except KeyboardInterrupt:
@@ -426,4 +434,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", type=str, default="profiles/default", help="Path to the personality profile directory")
+    args = parser.parse_args()
+    main(args.profile)
