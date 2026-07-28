@@ -72,8 +72,13 @@ async def start_script():
     if active_script and active_script.poll() is None:
         return {"error": "Script is already running."}
         
-    cwd = "/home/<user>/unitree_sdk2_python/example/g1/low_level"
-    cmd = ["python", "g1_speech_sync_recorded_mujoco.py", "robot_audio/new.wav"]
+    import sys
+    cwd = "/home/unitree/unitree_sdk2_python/example/g1/low_level"
+    cmd = [
+        sys.executable, 
+        "g1_speech_sync_recorded.py", 
+        "robot_audio/new.wav"
+    ]
     
     try:
         active_script = subprocess.Popen(

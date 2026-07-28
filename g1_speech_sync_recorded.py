@@ -62,6 +62,8 @@ import wave
 import multiprocessing as mp
 import numpy as np
 import requests
+import bisect
+import queue
 
 # ── wav.py — all audio I/O delegated here ────────────────────────────────────
 from wav import read_and_convert_wav, WAV_RATE
@@ -297,11 +299,12 @@ class ArmControllerReal:
         """Accept a named gesture (str) or inline joint dict from teach_and_play."""
         if isinstance(gesture, dict):
             # Inline joint targets — absolute positions from recording
-            # In recorded mode: also snap _current so step() sends directly
             with self._lock:
                 self._target = dict(gesture)
                 if self._recorded_mode:
-                    self._current = dict(gesture)
+                    max_diff = max((abs(self._target.get(k, 0.0) - self._current.get(k, 0.0)) for k in self._target), default=0)
+                    if max_diff < 0.5:
+                        self._current = dict(gesture)
             return
 
         # Named gesture (string) — look up in gestures.json
@@ -330,16 +333,14 @@ class ArmControllerReal:
             kp     = self._kp
             kd     = self._kd
 
-        # Velocity-limited interpolation (only for named gestures)
-        if not self._recorded_mode:
-            max_step = 0.4 / CTRL_HZ
-            for k in self._current:
-                diff = target.get(k, 0.0) - self._current[k]
-                if abs(diff) > max_step:
-                    self._current[k] += max_step if diff > 0 else -max_step
-                else:
-                    self._current[k] = target.get(k, 0.0)
-        # In recorded mode, _current is already set directly by set_gesture()
+        # Always interpolate if current differs from target (handles seeking smoothly)
+        max_step = 2.0 / CTRL_HZ if self._recorded_mode else 0.4 / CTRL_HZ
+        for k in list(self._current.keys()):
+            diff = target.get(k, 0.0) - self._current[k]
+            if abs(diff) > max_step:
+                self._current[k] += max_step if diff > 0 else -max_step
+            else:
+                self._current[k] = target.get(k, 0.0)
 
         cmd = _make_cmd()
         cmd.motor_cmd[WEIGHT_IDX].q = weight
@@ -391,20 +392,72 @@ def ramp_weight(arm: ArmControllerReal, from_w: float, to_w: float, duration: fl
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+#  Global State for Playback
+# ─────────────────────────────────────────────────────────────────────────────
+class PlaybackState:
+    def __init__(self):
+        self.is_paused = False
+        self.elapsed = 0.0
+
+state = PlaybackState()
+
+# ─────────────────────────────────────────────────────────────────────────────
 #  GestureScheduler — wall-clock based, no audio dependency
 # ─────────────────────────────────────────────────────────────────────────────
 class GestureScheduler:
     def __init__(self, timeline, arm):
         self.timeline = sorted(timeline, key=lambda x: x[0])
+        self.times = [x[0] for x in self.timeline]
+        self.gestures = [x[1] for x in self.timeline]
         self.arm      = arm
-        self._next    = 0
 
     def update(self, elapsed: float):
-        while (self._next < len(self.timeline) and
-               elapsed >= self.timeline[self._next][0]):
-            _, gesture = self.timeline[self._next]
-            self.arm.set_gesture(gesture)
-            self._next += 1
+        if not self.times:
+            return
+        idx = bisect.bisect_right(self.times, elapsed) - 1
+        if idx >= 0:
+            self.arm.set_gesture(self.gestures[idx])
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  Terminal Listener
+# ─────────────────────────────────────────────────────────────────────────────
+def terminal_listener(cmd_queue, duration):
+    print("\n[INFO] Terminal controls ready. Type 'pause', 'play', 'ff <sec>', 'rw <sec>'.")
+    while True:
+        try:
+            cmd = input().strip().lower()
+            if not cmd: continue
+            
+            if cmd == "pause":
+                state.is_paused = True
+                if cmd_queue: cmd_queue.put(("pause", None))
+                print("[CTRL] Paused")
+            elif cmd == "play":
+                state.is_paused = False
+                if cmd_queue: cmd_queue.put(("play", None))
+                print("[CTRL] Playing")
+            elif cmd.startswith("ff "):
+                try:
+                    sec = float(cmd.split()[1])
+                    state.elapsed = min(duration, state.elapsed + sec)
+                    if cmd_queue: cmd_queue.put(("skip", sec))
+                    print(f"[CTRL] Fast-forwarded {sec}s. Time: {state.elapsed:.1f}s")
+                except:
+                    print("[CTRL] Invalid ff amount. Example: ff 5")
+            elif cmd.startswith("rw "):
+                try:
+                    sec = float(cmd.split()[1])
+                    state.elapsed = max(0.0, state.elapsed - sec)
+                    if cmd_queue: cmd_queue.put(("skip", -sec))
+                    print(f"[CTRL] Rewound {sec}s. Time: {state.elapsed:.1f}s")
+                except:
+                    print("[CTRL] Invalid rw amount. Example: rw 5")
+            elif cmd in ("quit", "exit"):
+                print("[CTRL] Use Ctrl+C to exit properly.")
+        except EOFError:
+            break
+        except Exception as e:
+            print(f"[ERROR] Terminal listener: {e}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -467,6 +520,7 @@ def audio_playback_worker(
     sync_event,                  # mp.Event — main → child: "start now"
     audio_started_event,         # mp.Event — child → main: "first write going out"
     stop_event,                  # mp.Event — main → child: "abort immediately"
+    cmd_queue,                   # mp.Queue — main → child: "pause", "play", "skip"
     dry_run: bool,
 ):
     """Runs in child process only. Must not use any main-process state."""
@@ -540,15 +594,39 @@ def audio_playback_worker(
 
     resample_state = None
     print("[AUDIO-PROC] Streaming to JBL Flip 7…")
+    
+    is_paused = False
 
     while True:
         if stop_event.is_set():
             print("[AUDIO-PROC] Stop requested mid-stream. Stopping.")
             break
 
-        raw = wf.readframes(JBL_CHUNK_FRAMES)
-        if not raw:
-            break   # end of file
+        # Process commands
+        if cmd_queue is not None:
+            while True:
+                try:
+                    cmd_type, arg = cmd_queue.get_nowait()
+                    if cmd_type == "pause":
+                        is_paused = True
+                    elif cmd_type == "play":
+                        is_paused = False
+                    elif cmd_type == "skip":
+                        sec = arg
+                        frames_to_skip = int(sec * src_rate)
+                        new_pos = max(0, min(wf.getnframes(), wf.tell() + frames_to_skip))
+                        wf.setpos(new_pos)
+                        resample_state = None # Reset resampler state when seeking
+                except queue.Empty:
+                    break
+
+        if is_paused:
+            # Send silence to keep stream active without underflow
+            raw = b'\x00' * (JBL_CHUNK_FRAMES * n_channels * samp_width)
+        else:
+            raw = wf.readframes(JBL_CHUNK_FRAMES)
+            if not raw:
+                break   # end of file
 
         # Resample from source rate to 48,000 Hz if needed
         if src_rate != JBL_TARGET_RATE:
@@ -582,6 +660,7 @@ def run(wav_path: str, dry_run: bool, test_only: bool, iface: str, gesture_path:
     audio_process = None
     rsc = None                  # kept in scope so finally block can re-enable service
     stop_event = None           # mp.Event to signal audio child to stop immediately
+    cmd_queue = None
 
     # ── Phase 0: all startup work BEFORE any motor control ──────────────────
     # WAV loading, conversion, chunking, and timeline analysis all happen here.
@@ -601,9 +680,10 @@ def run(wav_path: str, dry_run: bool, test_only: bool, iface: str, gesture_path:
         sync_event          = mp.Event()
         audio_started_event = mp.Event()
         stop_event          = mp.Event()   # used to signal audio child to abort cleanly
+        cmd_queue           = mp.Queue()
         audio_process = mp.Process(
             target=audio_playback_worker,
-            args=(wav_path, duration, sync_event, audio_started_event, stop_event, dry_run),
+            args=(wav_path, duration, sync_event, audio_started_event, stop_event, cmd_queue, dry_run),
             daemon=True,
         )
         audio_process.start()
@@ -728,17 +808,29 @@ def run(wav_path: str, dry_run: bool, test_only: bool, iface: str, gesture_path:
             print("[WARN] Audio child did not confirm start within 10s — "
                   "using local time as reference (gestures may lead audio by ~50-200ms)")
         playback_start_time = time.time()
+        state.elapsed = 0.0
 
         if not dry_run:
             threading.Thread(target=_fire_video_trigger, daemon=True).start()
 
         print(f"[SYNC] Audio streaming confirmed. Running gesture scheduler for {duration:.1f}s…")
 
+        threading.Thread(target=terminal_listener, args=(cmd_queue, duration), daemon=True).start()
+
         # Gesture scheduler runs in main process at 50 Hz.
         # Audio streams in child process independently — no GIL contention between them.
-        deadline = playback_start_time + duration + DRAIN_GRACE_SEC
-        while time.time() < deadline:
-            sched.update(time.time() - playback_start_time)
+        deadline_duration = duration + DRAIN_GRACE_SEC
+        last_t = time.time()
+        
+        while state.elapsed < deadline_duration:
+            now = time.time()
+            dt = now - last_t
+            last_t = now
+            
+            if not state.is_paused:
+                state.elapsed += dt
+
+            sched.update(state.elapsed)
             time.sleep(0.02)    # 50 Hz — fine-grained relative to 1-chunk-per-second audio
 
         arm._recorded_mode = False
