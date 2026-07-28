@@ -24,6 +24,6 @@ rm -f "/etc/systemd/system/${SERVICE}.service"
 systemctl daemon-reload
 ok "Service removed."
 
-info "Note: hostname and mDNS config were NOT reverted."
-info "To restore hostname:  sudo hostnamectl set-hostname ubuntu"
+info "Note: hostname, hotspot, and mDNS config were NOT reverted."
+info "To disable the hotspot, run:  sudo bash hotspot.sh stop"
 ok "Uninstall complete."
