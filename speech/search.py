@@ -20,8 +20,11 @@ class DirectorySearchEngine:
 
     def search(self, query, category="all"):
         query = query.lower().strip()
-        results = []
+        tokens = query.split()
+        if not tokens:
+            return "Empty search query."
 
+        results = []
         categories_to_search = []
         if category in self.data:
             categories_to_search = [category]
@@ -32,43 +35,18 @@ class DirectorySearchEngine:
             for item in self.data[cat]:
                 # Flatten the object to a string for simple substring search
                 item_str = json.dumps(item, ensure_ascii=False).lower()
-                if query in item_str:
+                # Token-based matching: all words in the query must be present anywhere in the item
+                if all(token in item_str for token in tokens):
                     results.append((cat, item))
 
         if not results:
             return "No matching records found for query: " + query
 
-        # Format up to 3 results to save tokens
+        # Return up to 3 full JSON records. 
+        # The LLM's context window can easily handle reading the full employee arrays.
         formatted_results = []
         for cat, item in results[:3]:
-            res = []
-            name = item.get("name") or item.get("ward_number", "Unknown")
-            res.append(f"Name: {name} ({cat.capitalize()})")
-            if item.get("location"):
-                res.append(f"Location: {item['location']}")
-            if item.get("contact"):
-                res.append(f"Contact: {item['contact']}")
-            
-            # Check employees for direct matches if the query was an employee name
-            if "employees" in item:
-                matched_emps = [e for e in item["employees"] if query in json.dumps(e, ensure_ascii=False).lower()]
-                if matched_emps:
-                    res.append("Matched Employees:")
-                    for e in matched_emps[:2]:
-                        emp_str = f"- {e.get('name', '')} ({e.get('position', '')})"
-                        if e.get("phone"):
-                            emp_str += f" - Phone: {e.get('phone')}"
-                        res.append(emp_str)
-                elif query in name.lower():
-                    # If they matched the department, just list top 2 employees
-                    res.append("Top Employees:")
-                    for e in item["employees"][:2]:
-                        emp_str = f"- {e.get('name', '')} ({e.get('position', '')})"
-                        if e.get("phone"):
-                            emp_str += f" - Phone: {e.get('phone')}"
-                        res.append(emp_str)
-
-            formatted_results.append("\n".join(res))
+            formatted_results.append(f"--- {cat.upper()} MATCH ---\n" + json.dumps(item, ensure_ascii=False, indent=2))
             
         summary = f"Found {len(results)} matches. Showing top {len(formatted_results)}:\n\n"
-        return summary + "\n\n---\n\n".join(formatted_results)
+        return summary + "\n\n".join(formatted_results)

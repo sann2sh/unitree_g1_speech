@@ -121,12 +121,13 @@ def create_config(profile_path):
                 name="search_directory",
                 description=(
                     "Search the organization directory for contact information, locations, and personnel. "
-                    "Use this tool whenever a user asks about a department, ward, clinic, or official."
+                    "CRITICAL: The directory data is in Nepali (Devanagari script). You MUST translate your search queries into Nepali before searching (e.g., search 'वडा १' instead of 'ward 1', 'कम्प्युटर' instead of 'computer'). "
+                    "Use short, broad keywords instead of full sentences."
                 ),
                 parameters=types.Schema(
                     type=Type.OBJECT,
                     properties={
-                        "query": types.Schema(type=Type.STRING, description="The search query (e.g. department name, person name, ward number)"),
+                        "query": types.Schema(type=Type.STRING, description="The search query in Nepali language (e.g. 'वडा १', 'स्वास्थ्य', 'लक्ष्मण')"),
                     },
                     required=["query"],
                 ),
