@@ -75,26 +75,7 @@ client = genai.Client(
     api_key=os.environ.get("GEMINI_API_KEY"),
 )
 
-GESTURE_TOOL = types.Tool(
-    function_declarations=[
-        types.FunctionDeclaration(
-            name="perform_gesture",
-            description=(
-                "Perform a physical hand/arm gesture while or right before speaking, "
-                "to match the tone or intent of what you're saying. Call 'neutral' "
-                "a couple seconds after any held gesture (e.g. handsbothup) to return "
-                "to a resting pose."
-            ),
-            parameters=types.Schema(
-                type=Type.OBJECT,
-                properties={
-                    "gesture": types.Schema(type=Type.STRING, enum=GESTURE_NAMES),
-                },
-                required=["gesture"],
-            ),
-        )
-    ]
-)
+from search import DirectorySearchEngine
 
 def create_config(profile_path):
     instruction_path = os.path.join(profile_path, "instruction.md")
@@ -117,6 +98,43 @@ def create_config(profile_path):
     if knowledge_text:
         full_prompt += f"\n\nHere is all the specific knowledge you have about this event/organization. Base your answers strictly on this:\n{knowledge_text}"
     
+    tools_list = [
+        types.FunctionDeclaration(
+            name="perform_gesture",
+            description=(
+                "Perform a physical hand/arm gesture while or right before speaking, "
+                "to match the tone or intent of what you're saying. Call 'neutral' "
+                "a couple seconds after any held gesture (e.g. handsbothup) to return "
+                "to a resting pose."
+            ),
+            parameters=types.Schema(
+                type=Type.OBJECT,
+                properties={"gesture": types.Schema(type=Type.STRING, enum=GESTURE_NAMES)},
+                required=["gesture"],
+            ),
+        )
+    ]
+
+    if "receptionist" in profile_path:
+        tools_list.append(
+            types.FunctionDeclaration(
+                name="search_directory",
+                description=(
+                    "Search the organization directory for contact information, locations, and personnel. "
+                    "Use this tool whenever a user asks about a department, ward, clinic, or official."
+                ),
+                parameters=types.Schema(
+                    type=Type.OBJECT,
+                    properties={
+                        "query": types.Schema(type=Type.STRING, description="The search query (e.g. department name, person name, ward number)"),
+                    },
+                    required=["query"],
+                ),
+            )
+        )
+
+    dynamic_tools = types.Tool(function_declarations=tools_list)
+
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
         system_instruction=types.Content(
@@ -131,7 +149,7 @@ def create_config(profile_path):
             trigger_tokens=104857,
             sliding_window=types.SlidingWindow(target_tokens=52428),
         ),
-        tools=[GESTURE_TOOL],
+        tools=[dynamic_tools],
     )
 
 pya = pyaudio.PyAudio()
@@ -199,13 +217,14 @@ class ArmController:
 
 # ── Audio and API Event Loop ──────────────────────────────────────────────────
 class AudioLoop:
-    def __init__(self, arm_controller, config):
+    def __init__(self, arm_controller, config, profile_path):
         self.is_playing = False
         self.audio_in_queue = None
         self.out_queue = None
         self.session = None
         self.arm_controller = arm_controller
         self.config = config
+        self.search_engine = DirectorySearchEngine(profile_path)
         self.audio_stream = None
 
     async def send_text(self):
@@ -264,6 +283,25 @@ class AudioLoop:
                 ]
             )
 
+    async def run_search(self, function_call):
+        query = function_call.args.get("query", "")
+        print(f"\n[GEMINI] Tool Call → search_directory('{query}')")
+        
+        # Run search synchronously but in a non-blocking way (it's fast enough, but we're in async task anyway)
+        result_text = search_engine.search(query)
+        print(f"         └─ Found {len(result_text)} chars of context.")
+        
+        if self.session is not None:
+            await self.session.send_tool_response(
+                function_responses=[
+                    types.FunctionResponse(
+                        id=function_call.id,
+                        name=function_call.name,
+                        response={"result": result_text},
+                    )
+                ]
+            )
+
     async def receive_audio(self):
         while not should_exit:
             if self.session is not None:
@@ -285,6 +323,8 @@ class AudioLoop:
                         for function_call in response.tool_call.function_calls:
                             if function_call.name == "perform_gesture":
                                 asyncio.create_task(self.run_gesture(function_call))
+                            elif function_call.name == "search_directory":
+                                asyncio.create_task(self.run_search(function_call))
 
     async def play_audio(self):
         stream = await asyncio.to_thread(
@@ -421,7 +461,7 @@ def main(profile_path):
 
     # Start Gemini Live API audio loop in the main thread's asyncio event loop
     config = create_config(profile_path)
-    audio_loop = AudioLoop(arm_controller, config)
+    audio_loop = AudioLoop(arm_controller, config, profile_path)
     try:
         asyncio.run(audio_loop.run())
     except KeyboardInterrupt:

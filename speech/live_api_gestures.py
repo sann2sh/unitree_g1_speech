@@ -60,37 +60,7 @@ client = genai.Client(
     api_key=os.environ.get("GEMINI_API_KEY"),
 )
 
-MODEL_TOOLS = types.Tool(
-    function_declarations=[
-        types.FunctionDeclaration(
-            name="perform_gesture",
-            description=(
-                "Perform a physical hand/arm gesture while or right before speaking, "
-                "to match the tone or intent of what you're saying. Use it naturally for greetings (high wave), "
-                "handshakes (shake hand), stopping (hands up), etc. Call 'release arm' a couple seconds "
-                "after any held gesture to return to a neutral pose."
-            ),
-            parameters=types.Schema(
-                type=Type.OBJECT,
-                properties={
-                    "gesture": types.Schema(type=Type.STRING, enum=GESTURE_NAMES),
-                },
-                required=["gesture"],
-            ),
-        ),
-        types.FunctionDeclaration(
-            name="set_volume",
-            description="Adjust your speaker volume when asked to speak louder, softer, or at a specific percentage. The volume must be an integer between 60 and 100.",
-            parameters=types.Schema(
-                type=Type.OBJECT,
-                properties={
-                    "volume": types.Schema(type=Type.INTEGER),
-                },
-                required=["volume"],
-            ),
-        )
-    ]
-)
+from search import DirectorySearchEngine
 
 def create_config(profile_path):
     instruction_path = os.path.join(profile_path, "instruction.md")
@@ -113,6 +83,52 @@ def create_config(profile_path):
     if knowledge_text:
         full_prompt += f"\n\nHere is all the specific knowledge you have about this event/organization. Base your answers strictly on this:\n{knowledge_text}"
     
+    tools_list = [
+        types.FunctionDeclaration(
+            name="perform_gesture",
+            description=(
+                "Perform a physical hand/arm gesture while or right before speaking, "
+                "to match the tone or intent of what you're saying. Use it naturally for greetings (high wave), "
+                "handshakes (shake hand), stopping (hands up), etc. Call 'release arm' a couple seconds "
+                "after any held gesture to return to a neutral pose."
+            ),
+            parameters=types.Schema(
+                type=Type.OBJECT,
+                properties={"gesture": types.Schema(type=Type.STRING, enum=GESTURE_NAMES)},
+                required=["gesture"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="set_volume",
+            description="Adjust your speaker volume when asked to speak louder, softer, or at a specific percentage. The volume must be an integer between 60 and 100.",
+            parameters=types.Schema(
+                type=Type.OBJECT,
+                properties={"volume": types.Schema(type=Type.INTEGER)},
+                required=["volume"],
+            ),
+        )
+    ]
+
+    if "receptionist" in profile_path:
+        tools_list.append(
+            types.FunctionDeclaration(
+                name="search_directory",
+                description=(
+                    "Search the organization directory for contact information, locations, and personnel. "
+                    "Use this tool whenever a user asks about a department, ward, clinic, or official."
+                ),
+                parameters=types.Schema(
+                    type=Type.OBJECT,
+                    properties={
+                        "query": types.Schema(type=Type.STRING, description="The search query (e.g. department name, person name, ward number)"),
+                    },
+                    required=["query"],
+                ),
+            )
+        )
+
+    dynamic_tools = types.Tool(function_declarations=tools_list)
+
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
         system_instruction=types.Content(
@@ -127,14 +143,14 @@ def create_config(profile_path):
             trigger_tokens=104857,
             sliding_window=types.SlidingWindow(target_tokens=52428),
         ),
-        tools=[MODEL_TOOLS],
+        tools=[dynamic_tools],
     )
 
 pya = pyaudio.PyAudio()
 
 
 class AudioLoop:
-    def __init__(self, arm_client, config):
+    def __init__(self, arm_client, config, profile_path):
         self.is_playing = False
 
         self.audio_in_queue = None
@@ -143,6 +159,7 @@ class AudioLoop:
         self.session = None
         self.arm_client = arm_client
         self.config = config
+        self.search_engine = DirectorySearchEngine(profile_path)
 
         self.send_text_task = None
         self.receive_audio_task = None
@@ -256,6 +273,25 @@ class AudioLoop:
                 ]
             )
 
+    async def run_search(self, function_call):
+        query = function_call.args.get("query", "")
+        print(f"\n[GEMINI] Tool Call → search_directory('{query}')")
+        
+        # Run search synchronously but in a non-blocking way (it's fast enough, but we're in async task anyway)
+        result_text = self.search_engine.search(query)
+        print(f"         └─ Found {len(result_text)} chars of context.")
+        
+        if self.session is not None:
+            await self.session.send_tool_response(
+                function_responses=[
+                    types.FunctionResponse(
+                        id=function_call.id,
+                        name=function_call.name,
+                        response={"result": result_text},
+                    )
+                ]
+            )
+
     async def receive_audio(self):
         "Background task to reads from the websocket and write pcm chunks to the output queue"
         while True:
@@ -278,6 +314,8 @@ class AudioLoop:
                                 asyncio.create_task(self.run_gesture(function_call))
                             elif function_call.name == "set_volume":
                                 asyncio.create_task(self.run_set_volume(function_call))
+                            elif function_call.name == "search_directory":
+                                asyncio.create_task(self.run_search(function_call))
 
     async def play_audio(self):
         spk_idx = find_device_index(pya, "JBL", is_input=False)
@@ -389,5 +427,5 @@ if __name__ == "__main__":
     arm_client.Init()
 
     config = create_config(args.profile)
-    main = AudioLoop(arm_client=arm_client, config=config)
+    main = AudioLoop(arm_client=arm_client, config=config, profile_path=args.profile)
     asyncio.run(main.run())
