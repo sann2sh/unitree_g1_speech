@@ -1,0 +1,5 @@
+speech/profiles/receptionist/private_clinics_full.json
+speech/profiles/receptionist/private_contact.json
+speech/profiles/receptionist/private_wards_full.json
+speech/profiles/receptionist/private_departments_full.json
+speech/__pycache__/*
