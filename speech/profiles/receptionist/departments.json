@@ -1,0 +1,27 @@
+[
+  {
+    "department": "Robotics & Autonomous Systems Lab",
+    "building": "Engineering Block B",
+    "floor": "2nd Floor, Room B-204",
+    "hours": "09:30 AM - 05:30 PM",
+    "contact_ext": "2041",
+    "services": ["humanoid demos", "motion capture", "embedded hardware"]
+  },
+  {
+    "department": "AI & Speech Systems Group",
+    "building": "Engineering Block A",
+    "floor": "3rd Floor, Room A-310",
+    "hours": "10:00 AM - 06:00 PM",
+    "contact_ext": "3105",
+    "services": ["multimodal assistants", "RAG pipelines", "edge inference"]
+  },
+  {
+    "department": "Visitor Reception & Badge Desk",
+    "building": "Main Atrium",
+    "floor": "Ground Floor",
+    "hours": "08:30 AM - 06:30 PM",
+    "contact_ext": "1001",
+    "services": ["guest passes", "campus tours", "lost and found"]
+  }
+]
+

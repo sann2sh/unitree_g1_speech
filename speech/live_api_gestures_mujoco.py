@@ -30,7 +30,10 @@ from google.genai import types
 from google.genai.types import Type
 
 # ── MuJoCo Model Path ─────────────────────────────────────────────────────────
-MODEL_PATH = "/home/<user>/unitree_mujoco/unitree_robots/g1/scene_23dof_fixed.xml"
+MODEL_PATH = os.environ.get(
+    "MUJOCO_G1_MODEL_PATH",
+    os.path.expanduser("~/unitree_mujoco/unitree_robots/g1/scene_23dof_fixed.xml"),
+)
 
 # ── PD gains ──────────────────────────────────────────────────────────────────
 KP = 200.0
@@ -115,19 +118,18 @@ def create_config(profile_path):
         )
     ]
 
-    if "receptionist" in profile_path:
+    if DirectorySearchEngine(profile_path).has_records:
         tools_list.append(
             types.FunctionDeclaration(
                 name="search_directory",
                 description=(
-                    "Search the organization directory for contact information, locations, and personnel. "
-                    "CRITICAL: The directory data is in Nepali (Devanagari script). You MUST translate your search queries into Nepali before searching (e.g., search 'वडा १' instead of 'ward 1', 'कम्प्युटर' instead of 'computer'). "
+                    "Search the active profile's local JSON directory for locations, departments, services, or contacts. "
                     "Use short, broad keywords instead of full sentences."
                 ),
                 parameters=types.Schema(
                     type=Type.OBJECT,
                     properties={
-                        "query": types.Schema(type=Type.STRING, description="The search query in Nepali language (e.g. 'वडा १', 'स्वास्थ्य', 'लक्ष्मण')"),
+                        "query": types.Schema(type=Type.STRING, description="Short search keywords"),
                     },
                     required=["query"],
                 ),
@@ -288,8 +290,7 @@ class AudioLoop:
         query = function_call.args.get("query", "")
         print(f"\n[GEMINI] Tool Call → search_directory('{query}')")
         
-        # Run search synchronously but in a non-blocking way (it's fast enough, but we're in async task anyway)
-        result_text = search_engine.search(query)
+        result_text = self.search_engine.search(query)
         print(f"         └─ Found {len(result_text)} chars of context.")
         
         if self.session is not None:
@@ -476,6 +477,6 @@ def main(profile_path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--profile", type=str, default="profiles/default", help="Path to the personality profile directory")
+    parser.add_argument("--profile", type=str, default="profiles/event_guide", help="Path to the personality profile directory")
     args = parser.parse_args()
     main(args.profile)
